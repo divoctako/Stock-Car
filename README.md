@@ -9,6 +9,8 @@ Use Node.js 24. Run `npm ci`, copy `.env.example` to `.env.local`, and set DATAB
 Run `npm run db:setup` once for a new database, then `npm run dev`.
 The current Neon database already contains the imported 300 vehicles; deployment does not import data again.
 
+Run `npm run demo` to try the application with sample data. Demo saves edits locally in `.demo-runtime/state-<port>.json`. Restart Demo on the same port to continue with your edits. Set `DEMO_STATE_FILE` to choose a different local file, or use `DEMO_SNAPSHOT` to seed a new file from an existing demo snapshot.
+
 ## Vercel deployment from GitHub
 
 Import divoctako/Stock-Car into Vercel (or connect it under the existing project's Settings > Git).

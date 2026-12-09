@@ -48,6 +48,8 @@ var MODAL_META = {
   edit:     ['แก้ไขรายละเอียดรถ','ปรับปรุงข้อมูลรถยนต์ในสต๊อก','บันทึกการแก้ไข','680px'],
   deliver:  ['ส่งมอบรถให้ลูกค้า','บันทึกการปล่อยรถและตั้งรายการเงินเคลม','ยืนยันส่งมอบ','620px'],
   transfer: ['ตัดขายให้ที่อื่น','โอนรถออกจากสต๊อกไปยังดีลเลอร์/สาขาอื่น','ยืนยันตัดขาย','520px'],
+  'restore-transfer': ['ย้อนการตัดขาย','เลือกสถานะเมื่อนำรถกลับเข้าสต๊อก','ยืนยันคืนเข้าสต๊อก','520px'],
+  'restore-delivery': ['ย้อนการส่งมอบ','เลือกสถานะเมื่อนำรถกลับเข้าสต๊อก','ยืนยันคืนเข้าสต๊อก','520px'],
   claim:    ['บันทึกยอดเงินเคลมเข้าบัญชี','ระบุยอดเงินก้อนที่เข้ามาในแต่ละรอบ พร้อมบัญชีธนาคาร','บันทึกเงินเข้า','660px'],
   other:    ['รายการเคลมอื่น (ไม่เกี่ยวกับรถยนต์)','เงินเคลมที่ไม่ได้ผูกกับรถคันใดคันหนึ่ง เช่น ค่าการตลาด ค่าอบรม ป้ายโฆษณา','บันทึกรายการ','660px']
 };
@@ -142,7 +144,8 @@ function isFull(c) {
   return true;
 }
 function can() {
-  return { deleteCars: S.role === 'admin' && S.sessionRole === 'admin', stock: S.role === 'admin' || S.role === 'keeper',
+  var admin = S.role === 'admin' && S.sessionRole === 'admin';
+  return { deleteCars: admin, restoreCars: admin, stock: S.role === 'admin' || S.role === 'keeper',
            claims: S.role === 'admin' || S.role === 'claim' };
 }
 function deleteCarButton(car) {
@@ -180,6 +183,7 @@ function toast(msg, isErr) {
 // ------------------------------------------------------------
 var _rendering = false;
 var _stockScrollObserver = null;
+var _tableHeaderObserver = null;
 var _returnFocus = '', _restoreFocus = false, _modalType = '';
 
 function render() {
@@ -205,6 +209,7 @@ function render() {
   setupStockScroll();
   var newContent = document.querySelector('main.content');
   if (newContent) newContent.scrollTop = scrollTop;
+  setupStickyVehicleHeader(newContent);
   S.renderedTab = S.tab;
 
   if (key) {
@@ -307,7 +312,6 @@ function derive() {
   });
   var transferFiltered = !!(tq || S.transferModelFilter);
 
-  var delivered        = S.cars.filter(function (c) { return c.status === 'Delivered'; });
   var claimVehicles    = S.cars.filter(function (c) { return (c.status === 'Delivered' && !c.claimsNotProvided) || (c.claims || []).length > 0; });
   var deliveredPending = claimVehicles.filter(function (c) { return !isFull(c); });
   var awaitingInspect  = claimVehicles.filter(function (c) { return isFull(c) && !c.inspected; });
@@ -317,17 +321,27 @@ function derive() {
   var ym = function (d) { return d ? d.split('-') : ['','']; };
 
   var cq = q(S.claimQuery);
+  function matchesClaimFilters(c) {
+    var p = ym(c.releaseDate);
+    return (!cq || match(c, cq) || [c.salesCode, c.customerName].join(' ').toLowerCase().indexOf(cq) >= 0)
+      && (!S.claimModelFilter || c.model === S.claimModelFilter)
+      && (!S.claimMonthFilter || p[1] === S.claimMonthFilter)
+      && (!S.claimYearFilter || p[0] === S.claimYearFilter);
+  }
   var claimCars = deliveredPending.filter(function (c) {
-    if (cq && !match(c, cq)) return false;
-    if (S.claimModelFilter && c.model !== S.claimModelFilter) return false;
+    if (!matchesClaimFilters(c)) return false;
     var some = (c.claims||[]).some(isRecv);
     if (S.claimPayFilter === 'some' && !some) return false;
     if (S.claimPayFilter === 'none' && some) return false;
-    var p = ym(c.releaseDate);
-    if (S.claimMonthFilter && p[1] !== S.claimMonthFilter) return false;
-    if (S.claimYearFilter  && p[0] !== S.claimYearFilter)  return false;
     return true;
   }).sort(byDate);
+  var deliveredOutsideClaims = [];
+  if (can().restoreCars && !S.claimPayFilter) {
+    var pendingIds = new Set(deliveredPending.map(function (car) { return car.id; }));
+    deliveredOutsideClaims = S.cars.filter(function (car) {
+      return car.status === 'Delivered' && !pendingIds.has(car.id) && matchesClaimFilters(car);
+    }).sort(function (a,b) { return byDate(b,a) || b.id - a.id; });
+  }
   var claimFiltered = !!(cq || S.claimModelFilter || S.claimPayFilter || S.claimMonthFilter || S.claimYearFilter);
 
   var iq = q(S.inspectQuery);
@@ -434,7 +448,7 @@ function derive() {
     dashboardCars:dashboardStock, dashboardTransfers:transferAll.filter(dashboardMatches),
     stockAll:stockAll, stockCars:stockCars, stockFiltered:stockFiltered,stockSubmodels:stockSubmodels,stockYears:stockYears,
     transferAll:transferAll, transferCars:transferCars, transferFiltered:transferFiltered,
-    deliveredPending:deliveredPending, awaitingInspect:awaitingInspect, deliveredDone:deliveredDone,
+    deliveredOutsideClaims:deliveredOutsideClaims, deliveredPending:deliveredPending, awaitingInspect:awaitingInspect, deliveredDone:deliveredDone,
     claimCars:claimCars, claimFiltered:claimFiltered,
     otherAll:otherAll,
     otherPending:otherPending, otherInspect:otherInspect, otherDone:otherDone,
@@ -678,7 +692,7 @@ function pageHeadDate(title) {
   var todayLabel = new Date(S.updatedAt || Date.now()).toLocaleDateString('th-TH', { day:'numeric', month:'long', year:'numeric' });
   return '<div class="page-head dashboard-page-head" style="align-items:baseline;flex-wrap:wrap;margin-bottom:20px">' +
     '<h1 class="page">' + esc(title) + '</h1>' +
-    '<span style="font-size:14px;color:var(--muted)">อัปเดตล่าสุด ' + esc(todayLabel) + '</span></div>';
+    '<span style="color:var(--muted)">อัปเดตล่าสุด ' + esc(todayLabel) + '</span></div>';
 }
 
 // ---------- 1a. Dashboard: สต๊อก ----------
@@ -717,13 +731,13 @@ function viewDashboardStock(d) {
     return '<button class="bar-row dashboard-chart-row" data-act="open-dashboard-model" data-model="' + esc(m.model) + '" aria-label="' + esc(m.model + ' ' + m.count + ' คัน ดูรายการรถ') + '"><span class="bar-label">' + esc(m.model) + '</span>' +
       '<span class="bar-track"><span class="bar-fill" style="width:' + m.pct + '"></span></span>' +
       '<span class="bar-count">' + m.count + '</span></button>';
-  }).join('') : '<div style="font-size:14px;color:var(--placeholder)">ยังไม่มีรถในสต๊อก</div>';
+  }).join('') : '<div style="color:var(--placeholder)">ยังไม่มีรถในสต๊อก</div>';
 
   var ageBars = stock.length ? d.ageBars.map(function (b) {
     return '<button class="bar-row dashboard-chart-row" data-act="open-dashboard-age" data-age="' + b.key + '" aria-label="อายุรถ ' + esc(b.label) + ' ' + b.count + ' คัน ดูรายการรถ" title="' + b.min + (b.max === Infinity ? ' วันขึ้นไป' : '–' + b.max + ' วัน') + '"' + (b.count ? '' : ' disabled') + '><span class="bar-label">' + esc(b.label) + '</span>' +
       '<span class="bar-track"><span class="bar-fill" style="width:' + b.pct + ';background:' + b.hex + '"></span></span>' +
       '<span class="bar-count">' + b.count + '</span></button>';
-  }).join('') : '<div style="font-size:14px;color:var(--placeholder)">ยังไม่มีรถในสต๊อก</div>';
+  }).join('') : '<div style="color:var(--placeholder)">ยังไม่มีรถในสต๊อก</div>';
 
   // สรุปตาม รุ่น / รุ่นย่อย / สถานที่ + อายุ
   var groupRows = d.stockGroups.map(function (g) {
@@ -865,12 +879,12 @@ function viewDashboardClaims(d) {
   return '<div>' + pageHeadDate('ภาพรวมเงินเคลม') + statCards(stats, 'stat-grid claims-stat-grid') +
     '<div class="card card-pad-lg"><div class="card-title">สถานะเงินเคลม</div>' +
       '<div style="display:flex;flex-direction:column;gap:14px">' +
-        '<div><div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px">' +
+        '<div><div style="display:flex;justify-content:space-between;margin-bottom:6px">' +
           '<span style="color:var(--muted)">รอรับเงิน</span><span style="font-weight:600;color:var(--amber)">' + fmt(d.claimPending) + ' ฿</span></div>' +
-          '<div style="display:flex;justify-content:space-between;font-size:14px">' +
+          '<div style="display:flex;justify-content:space-between">' +
           '<span style="color:var(--muted)">รับเงินแล้ว</span><span style="font-weight:600;color:var(--green)">' + fmt(d.claimReceived) + ' ฿</span></div></div>' +
         '<div class="progress"><div style="width:' + pct + '%;background:var(--chart-green)"></div><div style="flex:1;background:var(--chart-amber)"></div></div>' +
-        '<div style="font-size:14px;color:var(--faint)">มีรายการเคลมทั้งหมด ' + d.claimItems + ' รายการ — เกี่ยวกับรถ ' +
+        '<div style="color:var(--faint)">มีรายการเคลมทั้งหมด ' + d.claimItems + ' รายการ — เกี่ยวกับรถ ' +
           (d.claimItems - d.otherAll.length) + ' รายการ + รายการเคลมอื่น ' + d.otherAll.length + ' รายการ</div>' +
       '</div></div>' +
     '</div>';
@@ -904,7 +918,7 @@ function floorMissing(car){return Object.keys(FLOOR_REQUIRED).filter(function(ke
 function viewFloor(){
   var all=S.cars.filter(function(c){return c.status==='FloorPlan';}),query=S.floorQuery.trim().toLowerCase();
   var rows=all.filter(function(c){return [c.vin,c.model,c.submodel,c.color,c.location,c.batteryNumber,c.frontMotorNumber].join(' ').toLowerCase().indexOf(query)>=0;});
-  return '<div class="page-head"><div><h1 class="page">รถใน Floor Plan</h1><p class="sub">รถที่รอข้อมูลครบก่อนเข้า Stock · '+all.length+' คัน</p></div><div style="flex:1"></div>'+(can().stock?'<button class="btn btn-outline" data-act="open-import-cars">นำเข้า CSV</button><button class="btn btn-primary" data-act="open-add">+ เพิ่มรถใน Floor Plan</button>':'')+'</div><div class="filters">'+searchBox('floor',S.floorQuery,'ค้นหา VIN รุ่น สี หรือสถานที่…','ค้นหารถใน Floor Plan')+'</div><div class="table-wrap"><div class="scroll-x"><table class="data" style="min-width:1000px"><thead><tr><th>VIN</th><th>รุ่น / รุ่นย่อย</th><th>สี / สถานที่</th><th>วันที่รับ / ครบจ่าย</th><th>ความครบถ้วน</th><th>จัดการ</th></tr></thead><tbody>'+rows.map(function(c){var missing=floorMissing(c);return '<tr><td>'+esc(c.vin||'ยังไม่ระบุ VIN')+'</td><td>'+esc(c.model||'—')+'<br>'+esc(c.submodel||'—')+'</td><td>'+esc(c.color||'—')+'<br>'+esc(c.location||'—')+'</td><td>'+esc(c.receiveDate||'—')+'<br>'+esc(c.paymentDueDate||'—')+'</td><td><span class="pill '+(missing.length?'c-amber':'c-green')+'">'+(missing.length?'ขาด '+missing.length+' ช่อง':'ข้อมูลครบ')+'</span></td><td>'+(can().stock?'<div class="row-actions"><button class="btn-sm ghost" data-act="open-edit" data-id="'+c.id+'">แก้ไข</button><button class="btn-sm soft" data-act="open-promote-floor" data-id="'+c.id+'">นำเข้า Stock</button>'+deleteCarButton(c)+'</div>':'ดูอย่างเดียว')+'</td></tr>';}).join('')+'</tbody></table></div>'+(rows.length?'':'<div class="empty">ยังไม่มีรถใน Floor Plan ที่ตรงกับการค้นหา</div>')+'</div>';
+  return '<div class="page-head"><div><h1 class="page">รถใน Floor Plan</h1><p class="sub">รถที่รอข้อมูลครบก่อนเข้า Stock · '+all.length+' คัน</p></div><div style="flex:1"></div>'+(can().stock?'<button class="btn btn-outline" data-act="open-import-cars">นำเข้า CSV</button><button class="btn btn-primary" data-act="open-add">+ เพิ่มรถใน Floor Plan</button>':'')+'</div><div class="filters">'+searchBox('floor',S.floorQuery,'ค้นหา VIN รุ่น สี หรือสถานที่…','ค้นหารถใน Floor Plan')+'</div><div class="table-wrap"><div class="scroll-x"><table class="data sticky-vehicle-table" style="min-width:1000px"><thead><tr><th>VIN</th><th>รุ่น / รุ่นย่อย</th><th>สี / สถานที่</th><th>วันที่รับ / ครบจ่าย</th><th>ความครบถ้วน</th><th>จัดการ</th></tr></thead><tbody>'+rows.map(function(c){var missing=floorMissing(c);return '<tr><td>'+esc(c.vin||'ยังไม่ระบุ VIN')+'</td><td>'+esc(c.model||'—')+'<br>'+esc(c.submodel||'—')+'</td><td>'+esc(c.color||'—')+'<br>'+esc(c.location||'—')+'</td><td>'+esc(c.receiveDate||'—')+'<br>'+esc(c.paymentDueDate||'—')+'</td><td><span class="pill '+(missing.length?'c-amber':'c-green')+'">'+(missing.length?'ขาด '+missing.length+' ช่อง':'ข้อมูลครบ')+'</span></td><td>'+(can().stock?'<div class="row-actions"><button class="btn-sm ghost" data-act="open-edit" data-id="'+c.id+'">แก้ไข</button><button class="btn-sm soft" data-act="open-promote-floor" data-id="'+c.id+'">นำเข้า Stock</button>'+deleteCarButton(c)+'</div>':'ดูอย่างเดียว')+'</td></tr>';}).join('')+'</tbody></table></div>'+(rows.length?'':'<div class="empty">ยังไม่มีรถใน Floor Plan ที่ตรงกับการค้นหา</div>')+'</div>';
 }
 function viewStock(d) {
   var c = can();
@@ -931,10 +945,10 @@ function viewStock(d) {
         '<button class="btn-sm ghost" data-act="open-edit" data-id="' + car.id + '">แก้ไข</button>' +
         '<button class="btn-sm soft" data-act="open-deliver" data-id="' + car.id + '">ส่งมอบ</button>' +
         '<button class="btn-sm ghost" data-act="open-transfer" data-id="' + car.id + '">ตัดขาย</button>' + deleteCarButton(car) + '</span>'
-      : '<span style="font-size:14px;color:var(--muted)">—</span>';
+      : '<span style="color:var(--muted)">—</span>';
     return '<tr>' +
       '<td class="mono" style="font-weight:500;color:var(--text-2)">' + esc(car.vin) + '</td>' +
-      '<td><div style="font-weight:600">' + esc(car.model) + '</div><div style="font-size:14px;color:var(--faint)">' + esc(car.submodel) + '</div></td>' +
+      '<td><div style="font-weight:600">' + esc(car.model) + '</div><div style="color:var(--faint)">' + esc(car.submodel) + '</div></td>' +
       '<td><span style="display:inline-flex;align-items:center;gap:7px"><span class="dot" style="background:' + esc(colorHex(car.color)) + '"></span>' + esc(car.color) + '</span></td>' +
       '<td style="color:var(--text-2)">' + esc(car.location) + '</td>' +
       '<td class="ta-r" style="font-weight:500">' + (car.buyPrice == null || car.buyPrice === '' ? 'ไม่ระบุ' : fmt(car.buyPrice)) + '</td>' +
@@ -943,11 +957,12 @@ function viewStock(d) {
       '<td class="mono">' + esc(car.batteryNumber || '—') + '</td>' +
       '<td class="mono">' + esc(car.frontMotorNumber || '—') + '</td>' +
       '<td>' + esc(car.manufactureYear || '—') + '</td>' +
-      '<td><span class="pill ' + sm[1] + '">' + esc(sm[0]) + '</span></td>' +
-      '<td class="ta-r" style="padding:10px 16px">' + actions + '</td></tr>';
+      '<td><span class="pill ' + sm[1] + '">' + esc(sm[0]) + '</span>' +
+      ((can().stock || S.role === 'sales') && car.status === 'Reserved' && car.reservationRemark ? '<div class="reservation-remark">' + esc(car.reservationRemark) + '</div>' : '') + '</td>' +
+      '<td class="ta-r">' + actions + '</td></tr>';
   }).join('');
 
-  var table = '<div class="table-wrap stock-table-wrap"><div class="stock-scroll-controls"><button class="icon-btn-dark" data-act="stock-scroll-left" aria-label="เลื่อนตารางไปทางซ้าย">←</button><div class="stock-scroll-track"><span>เลื่อนซ้าย–ขวาเพื่อดูข้อมูลรถทั้งหมด</span><div class="stock-scrollbar" tabindex="0" role="region" aria-label="แถบเลื่อนตารางสต๊อกแนวนอน"><div></div></div></div><button class="icon-btn-dark" data-act="stock-scroll-right" aria-label="เลื่อนตารางไปทางขวา">→</button></div><div class="scroll-x stock-scroll-viewport" tabindex="0" role="region" aria-label="ตารางสต๊อกรถ เลื่อนซ้ายขวาได้"><table class="data stock-table" style="min-width:1500px"><thead><tr>' +
+  var table = '<div class="table-wrap stock-table-wrap"><div class="stock-scroll-controls"><button class="icon-btn-dark" data-act="stock-scroll-left" aria-label="เลื่อนตารางไปทางซ้าย">←</button><div class="stock-scroll-track"><span>เลื่อนซ้าย–ขวาเพื่อดูข้อมูลรถทั้งหมด</span><div class="stock-scrollbar" tabindex="0" role="region" aria-label="แถบเลื่อนตารางสต๊อกแนวนอน"><div></div></div></div><button class="icon-btn-dark" data-act="stock-scroll-right" aria-label="เลื่อนตารางไปทางขวา">→</button></div><div class="scroll-x stock-scroll-viewport" tabindex="0" role="region" aria-label="ตารางสต๊อกรถ เลื่อนซ้ายขวาได้"><table class="data stock-table sticky-vehicle-table" style="min-width:1500px"><thead><tr>' +
     '<th>VIN no.</th><th>รุ่นรถ / รุ่นย่อย</th><th>สี</th><th>Location</th><th class="ta-r">ราคาซื้อ</th>' +
     '<th>วันที่รับ</th><th>วันครบจ่ายเงิน</th><th>Battery number/code</th><th>เลขมอเตอร์/เลขเครื่อง</th><th>ปีผลิต</th><th>สถานะ</th><th class="ta-r">จัดการ</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
     (d.stockCars.length ? '' : '<div class="empty">' + (d.stockFiltered ? 'ไม่พบรถที่ตรงกับการค้นหา' : 'ไม่มีรถในสต๊อก') + '</div>') +
@@ -983,6 +998,32 @@ function setupStockScroll() {
   }
 }
 
+function setupStickyVehicleHeader(content) {
+  if (_tableHeaderObserver) { _tableHeaderObserver.disconnect(); _tableHeaderObserver = null; }
+  if (!content) return;
+  var table = content.querySelector('.sticky-vehicle-table');
+  if (!table) return;
+  var head = table.tHead;
+  var controls = content.querySelector('.stock-scroll-controls');
+
+  // Follow the vertical page scroll while the table keeps its own horizontal scroll.
+  function update() {
+    var bounds = table.getBoundingClientRect();
+    var top = controls ? controls.getBoundingClientRect().bottom : content.getBoundingClientRect().top;
+    var offset = Math.max(0, Math.min(top - bounds.top, bounds.height - head.offsetHeight));
+    head.style.transform = offset ? 'translateY(' + offset + 'px)' : '';
+  }
+
+  content.addEventListener('scroll', update, { passive:true });
+  if (typeof ResizeObserver !== 'undefined') {
+    _tableHeaderObserver = new ResizeObserver(update);
+    _tableHeaderObserver.observe(content);
+    _tableHeaderObserver.observe(table);
+    if (controls) _tableHeaderObserver.observe(controls);
+  }
+  update();
+}
+
 // ---------- claim card (ใช้ร่วมกัน 3 แท็บ) ----------
 function claimItemRows(claims) {
   return (claims || []).map(function (ci) {
@@ -995,6 +1036,10 @@ function claimItemRows(claims) {
       '<span class="amt">ตั้งไว้ ' + fmt(ci.amount) + ' ฿</span>' +
       '<span class="pill-sm ' + (paid ? 'c-green' : 'c-amber') + '">' + (paid ? 'รับแล้ว' : 'รอรับ') + '</span></div>';
   }).join('');
+}
+
+function restoreDeliveryButton(car) {
+  return '<button class="btn-sm soft" data-act="open-restore-delivery" data-id="' + car.id + '">คืนเข้าสต๊อก</button>';
 }
 
 function claimCard(car, mode) {
@@ -1011,6 +1056,7 @@ function claimCard(car, mode) {
             '<div class="val"><span style="color:var(--green)">' + fmt(t.recv) + '</span> / ' + fmt(t.total) + ' ฿</div>' +
             '<div class="out">คงเหลือ ' + fmt(t.out) + ' ฿</div></div>';
     if (c.claims) actions = '<button class="btn-md primary" data-act="open-claim" data-id="' + car.id + '">อัปเดตเงินเคลม</button>';
+    if (c.restoreCars && car.status === 'Delivered') actions += restoreDeliveryButton(car);
   } else if (mode === 'inspect') {
     pill = '<span class="pill-pay c-blue">รอตรวจงาน</span>';
     right = '<div class="claim-money"><div class="lbl">เงินเข้าแล้ว / ยอดเคลม</div>' +
@@ -1070,19 +1116,31 @@ function claimList(rows, other, mode, empty) {
 function claimModelOptions(cars) {
   return Array.from(new Set((S.config.models||[]).concat(cars.map(function(car){return car.model;}).filter(Boolean))));
 }
+function viewDeliveredOutsideClaims(cars, open) {
+  if (!cars.length) return '';
+  var rows = cars.map(function (car) {
+    return '<tr><td class="mono">' + esc(car.vin) + '</td><td>' + esc(car.model) + ' · ' + esc(car.submodel) + '</td>' +
+      '<td>' + esc(car.releaseDate || '—') + '</td><td>' + restoreDeliveryButton(car) + '</td></tr>';
+  }).join('');
+  return '<details class="stock-reports"' + (open ? ' open' : '') + '><summary>รถส่งมอบที่ไม่มีรายการรอรับเงินเคลม (' + cars.length + ' คัน)</summary>' +
+    '<div class="table-wrap"><div class="scroll-x"><table class="data"><thead><tr><th>VIN</th><th>รุ่นรถ / รุ่นย่อย</th>' +
+    '<th>วันที่ส่งมอบ</th><th>จัดการ</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></details>';
+}
 function viewClaims(d) {
   var c = can(), other = S.claimScopes.claims === 'other';
   var head = '<div class="page-head"><div><h1 class="page">เคลมเงิน</h1>' +
     '<p class="sub">ติดตามยอดเงินเคลมและอัปเดตเงินที่ได้รับจริง</p></div><div style="flex:1"></div>' +
     (c.claims ? (other ? '<button class="btn btn-primary" data-act="open-other">+ เพิ่มรายการเคลมที่ไม่เกี่ยวกับรถ</button>' : '<button class="btn btn-primary" data-act="open-vehicle-claim">+ เพิ่มงานเคลมเกี่ยวกับรถ</button>') :
       !c.claims ? '<span class="readonly-pill">โหมดดูอย่างเดียว (Read-only)</span>' : '') + '</div>';
-  var filters = '<div class="filters">' + searchBox('claims', S.claimQuery, other ? 'ค้นหารายละเอียด, บัญชีธนาคาร...' : 'ค้นหา VIN, รุ่นรถ...') +
+  var filters = '<div class="filters">' + searchBox('claims', S.claimQuery, other ? 'ค้นหารายละเอียด, บัญชีธนาคาร...' : 'ค้นหา VIN, รุ่นรถ, รหัสขาย หรือชื่อลูกค้า') +
     (other ? '' : selectBox('claimModel', S.claimModelFilter, 'รุ่นรถทั้งหมด', claimModelOptions(d.deliveredPending)) + selectBox('claimPay', S.claimPayFilter, 'สถานะเคลมทั้งหมด', [{value:'some',label:payLabel('some')},{value:'none',label:payLabel('none')}]) +
       selectBox('claimMonth', S.claimMonthFilter, 'ทุกเดือน (ส่งมอบ)', monthOptions()) + selectBox('claimYear', S.claimYearFilter, 'ทุกปี', d.releaseYears)) +
     clearBtn('clear-claim', other ? !!S.claimQuery.trim() : d.claimFiltered) + '</div>';
+  var delivered = other ? '' : viewDeliveredOutsideClaims(d.deliveredOutsideClaims, d.claimFiltered);
   var list = claimList(other ? d.otherPendingRows : d.claimCars, other, 'claims',
-    (other ? !!S.claimQuery.trim() : d.claimFiltered) ? 'ไม่พบรายการที่ตรงกับการค้นหา' : 'ยังไม่มีรายการรอรับเงินเคลม');
-  return '<div>' + head + claimScopeTabs('claims', d.deliveredPending.length, d.otherPending.length) + claimPanel('claims', filters + list) + '</div>';
+    delivered ? 'ยังไม่มีรายการรอรับเงินเคลมที่ตรงกับตัวกรอง' :
+      (other ? !!S.claimQuery.trim() : d.claimFiltered) ? 'ไม่พบรายการที่ตรงกับการค้นหา' : 'ยังไม่มีรายการรอรับเงินเคลม');
+  return '<div>' + head + claimScopeTabs('claims', d.deliveredPending.length, d.otherPending.length) + claimPanel('claims', filters + list + delivered) + '</div>';
 }
 
 // ---------- 4. Inspect ----------
@@ -1106,24 +1164,27 @@ function viewClaimsDone(d) {
 }
 // ---------- 6. Transfers ----------
 function viewTransfers(d) {
+  var permissions = can();
+  var canManage = permissions.restoreCars || permissions.deleteCars;
   var head = '<div class="page-head-simple"><h1 class="page">รถตัดขายให้ที่อื่น</h1>' +
     '<p class="sub">ประวัติการตัดโอนรถ (Archive) • ' + d.transferAll.length + ' คัน</p></div>';
   var filters = '<div class="filters">' + searchBox('transfers', S.transferQuery, 'ค้นหา VIN, รุ่นรถ, ปลายทาง...') +
     selectBox('transferModel', S.transferModelFilter, 'ทุกรุ่น', S.config.models) +
     clearBtn('clear-transfer', d.transferFiltered) + '</div>';
   var rows = d.transferCars.map(function (car) {
+    var restoreButton = permissions.restoreCars ? '<button class="btn-sm soft" data-act="open-restore-transfer" data-id="' + car.id + '">ย้อนการตัดขาย</button>' : '';
     return '<tr><td class="mono" style="font-weight:500;color:var(--text-2)">' + esc(car.vin) + '</td>' +
-      '<td><div style="font-weight:600">' + esc(car.model) + '</div><div style="font-size:14px;color:var(--faint)">' + esc(car.submodel) + '</div></td>' +
+      '<td><div style="font-weight:600">' + esc(car.model) + '</div><div class="report-submodel">' + esc(car.submodel) + '</div></td>' +
       '<td><span style="display:inline-flex;align-items:center;gap:7px"><span class="dot" style="background:' + esc(colorHex(car.color)) + '"></span>' + esc(car.color) + '</span></td>' +
       '<td style="color:var(--muted)">' + esc(car.receiveDate) + '</td>' +
       '<td style="color:var(--text-2);font-weight:500">' + esc(car.transferDate) + '</td>' +
-      '<td style="color:var(--text-2)">' + esc(car.transferTo) + '</td>' + (can().deleteCars ? '<td>'+deleteCarButton(car)+'</td>' : '') + '</tr>';
+      '<td style="color:var(--text-2)">' + esc(car.transferTo) + '</td>' + (canManage ? '<td><div class="row-actions">'+restoreButton+deleteCarButton(car)+'</div></td>' : '') + '</tr>';
   }).join('');
   var table = '<div class="table-wrap"><div class="scroll-x"><table class="data" style="min-width:760px"><thead><tr>' +
-    '<th>VIN no.</th><th>รุ่นรถ / รุ่นย่อย</th><th>สี</th><th>วันที่รับเข้า</th><th>วันที่ตัดขาย</th><th>ปลายทาง</th>' + (can().deleteCars ? '<th>จัดการ</th>' : '') +
+    '<th>VIN no.</th><th>รุ่นรถ / รุ่นย่อย</th><th>สี</th><th>วันที่รับเข้า</th><th>วันที่ตัดขาย</th><th>ปลายทาง</th>' + (canManage ? '<th>จัดการ</th>' : '') +
     '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
     (d.transferCars.length ? '' : '<div class="empty">' + (d.transferFiltered ? 'ไม่พบรายการที่ตรงกับการค้นหา' : 'ยังไม่มีประวัติการตัดขาย') + '</div>') + '</div>';
-  return '<div>' + head + filters + table + '</div>';
+  return '<section class="vehicle-report">' + head + filters + table + '</section>';
 }
 
 // ------------------------------------------------------------
@@ -1159,6 +1220,10 @@ function fld(label, inner, required) {
 function inp(key, type, val, ph, extraClass, attrs) {
   return '<input data-k="form-' + key + '" data-in="form-' + key + '" type="' + type + '" value="' + esc(val) + '"' +
          (ph ? ' placeholder="' + esc(ph) + '"' : '') + (extraClass ? ' class="' + extraClass + '"' : '') + (attrs ? ' ' + attrs : '') + '>';
+}
+function reservationRemarkField(form) {
+  return form.status === 'Reserved' ? fld('หมายเหตุการจอง',
+    '<textarea data-k="form-reservationRemark" data-in="form-reservationRemark" rows="2" maxlength="240" placeholder="ชื่อผู้จอง หรือรายละเอียดการจอง">' + esc(form.reservationRemark || '') + '</textarea>') : '';
 }
 
 function matchingClaimCars() {
@@ -1225,6 +1290,7 @@ function viewModal() {
     else {
       var sm = statusMeta(car.status), age = daysSince(car.receiveDate);
       var fields = [['VIN',car.vin],['รุ่นรถ',car.model],['รุ่นย่อย',car.submodel],['สี',car.color],['สถานที่',car.location],['ปีผลิต',car.manufactureYear],['วันที่รับเข้า',car.receiveDate],['อายุสต๊อก',age === null ? '' : age + ' วัน'],['วันครบกำหนดจ่าย',car.paymentDueDate],['ราคาซื้อ',car.buyPrice == null || car.buyPrice === '' ? '' : fmt(car.buyPrice) + ' ฿'],['Battery number/code',car.batteryNumber],['เลขมอเตอร์/เลขเครื่อง',car.frontMotorNumber],['เลขเครื่องยนต์',car.engineNumber],['เลขมอเตอร์หลัง',car.rearMotorNumber]];
+      if (can().stock && car.status === 'Reserved' && car.reservationRemark) fields.push(['หมายเหตุการจอง',car.reservationRemark]);
       var manageActions = can().stock && isStockStatus(car.status) ? '<div class="dashboard-manage-actions"><button class="btn btn-primary" data-act="open-edit" data-id="' + car.id + '">แก้ไขข้อมูลรถ</button><button class="btn btn-outline" data-act="open-transfer" data-id="' + car.id + '">ตัดขายให้ที่อื่น</button><button class="btn btn-primary" data-act="open-deliver" data-id="' + car.id + '">ส่งมอบลูกค้า</button></div>' : '';
       body = '<div class="car-line"><strong>' + esc(car.model + ' · ' + car.submodel) + '</strong> <span class="pill ' + sm[1] + '">' + esc(sm[0]) + '</span></div>' + manageActions + '<dl class="dashboard-car-details">' + fields.map(function (field) { return '<div><dt>' + esc(field[0]) + '</dt><dd>' + esc(field[1] || 'ไม่ระบุ') + '</dd></div>'; }).join('') + '</dl>';
     }
@@ -1261,6 +1327,7 @@ function viewModal() {
         stockStatusOptions(f.status) + '</select>') +
       fld('วันที่รับ', inp('receiveDate','date',f.receiveDate,'')) +
       fld(m.floor?'วันครบจ่ายเงิน (ต้องกรอกก่อนเข้า Stock)':'วันครบจ่ายเงิน (ไม่บังคับ)', inp('paymentDueDate','date',f.paymentDueDate,'')) +
+      reservationRemarkField(f) +
       '</div>';
 
   } else if (m.type === 'transfer') {
@@ -1270,6 +1337,15 @@ function viewModal() {
         fld('หมายเหตุ / ปลายทางที่ตัดขาย', inp('transferTo','text',f.transferTo,'เช่น สาขาเชียงใหม่ / ดีลเลอร์ XYZ')) +
         '<div class="note">เมื่อยืนยัน รถจะถูกย้ายออกจากสต๊อกไปยังแท็บ "รถตัดขายให้ที่อื่น" และเปลี่ยนสถานะเป็น Transferred</div>' +
       '</div>';
+
+  } else if (m.type === 'restore-transfer' || m.type === 'restore-delivery') {
+    var restoreNote = m.type === 'restore-delivery'
+      ? 'รถจะกลับเข้าสต๊อกและระบบจะล้างข้อมูลการส่งมอบ' + (f.claimIds.length ? ' รายการเคลมของรถคันนี้จะถูกลบถาวร ' + f.claimIds.length + ' รายการ' : '')
+      : 'รถจะกลับไปอยู่ในแท็บสต๊อกรถ และระบบจะล้างวันที่และปลายทางที่ตัดขายจากข้อมูลรถ';
+    body = '<div class="car-line">' + esc(carLine) + '</div>' +
+      fld('สถานะรถในสต๊อก', '<select data-k="form-status" data-in="form-status">' + stockStatusOptions(f.status) + '</select>') +
+      reservationRemarkField(f) +
+      '<p class="note">' + restoreNote + '</p>';
 
   } else if (m.type === 'deliver') {
     var rows = (f.claims || []).map(function (ci, i) {
@@ -1286,7 +1362,7 @@ function viewModal() {
         fld('ราคาขาย (บาท)', inp('sellPrice','number',f.sellPrice,'0'), true) +
       '</div>' +
       '<div style="display:flex;align-items:center;margin-bottom:10px">' +
-        '<div style="font-size:15px;font-weight:600">รายการเงินเคลม</div><div style="flex:1"></div>' +
+        '<strong>รายการเงินเคลม</strong><div style="flex:1"></div>' +
         '<button class="btn-sm soft" data-act="add-claim">+ เพิ่มรายการ</button></div>' +
       '<div data-claim-list style="display:flex;flex-direction:column;gap:9px">' + rows + '</div>' +
       '<div class="note" style="margin-top:14px">เมื่อยืนยัน รถจะย้ายไปแท็บ "เคลมเงิน" เพื่อติดตามการรับเงินต่อไป</div>';
@@ -1296,8 +1372,8 @@ function viewModal() {
       var paid = isRecv(ci);
       var isNew = !ci.id;
       var amountCell = isNew
-        ? '<input style="width:110px;padding:8px 9px;border:1px solid var(--input-border);border-radius:7px;font-size:14px" type="number" data-k="claim-' + i + '-amount" data-in="claim-' + i + '-amount" value="' + esc(ci.amount) + '" placeholder="ยอด (บาท)">'
-        : '<span style="font-size:14px;color:var(--muted);white-space:nowrap">ตั้งไว้ ' + fmt(ci.amount) + ' ฿</span>';
+        ? '<input style="width:110px;padding-inline:9px" type="number" data-k="claim-' + i + '-amount" data-in="claim-' + i + '-amount" value="' + esc(ci.amount) + '" placeholder="ยอด (บาท)">'
+        : '<span style="color:var(--muted);white-space:nowrap">ตั้งไว้ ' + fmt(ci.amount) + ' ฿</span>';
       var delCell = isNew ? '<button class="btn-del xs" data-act="remove-claim" data-idx="' + i + '">×</button>' : '';
       return '<div class="claim-edit' + (paid ? ' paid' : '') + '" data-claim-index="' + i + '">' +
         '<div class="claim-edit-top">' +
@@ -1320,7 +1396,7 @@ function viewModal() {
     body = (m.type === 'other'
         ? '<div class="car-line">รายการเคลมที่ไม่ได้ผูกกับรถคันใดคันหนึ่ง — จะแสดงเป็นการ์ดแยกในแท็บเคลมเงิน และนับรวมในแดชบอร์ดเคลม</div>'
         : '<div class="car-line">' + esc(carLine) + '</div>') +
-      '<div style="font-size:14px;color:var(--faint);margin-bottom:12px">แต่ละรายการเคลมผูกกับยอดเงินเข้าของตัวเอง — กรอกวันที่รับเงิน ยอดที่รับ และบัญชีที่เงินเข้าในรายการนั้นๆ</div>' +
+      '<div style="color:var(--faint);margin-bottom:12px">แต่ละรายการเคลมผูกกับยอดเงินเข้าของตัวเอง — กรอกวันที่รับเงิน ยอดที่รับ และบัญชีที่เงินเข้าในรายการนั้นๆ</div>' +
       '<div style="display:flex;align-items:center;margin-bottom:10px"><div style="flex:1"></div>' +
         '<button class="btn-sm soft" data-act="add-claim">+ เพิ่มรายการเคลม</button></div>' +
       '<div data-claim-list style="display:flex;flex-direction:column;gap:12px">' + items + '</div>' +
@@ -1434,6 +1510,11 @@ function onInputEvent(e) {
   if (k.indexOf('form-') === 0) {
     if(k==='form-model' && S.modal && ['add','edit'].indexOf(S.modal.type)>=0) {
       if(S.form.model!==v){S.form.model=v;S.form.submodel='';render();}return;
+    }
+    if (k === 'form-status' && S.form.status !== v) {
+      S.form.status = v;
+      if (v !== 'Reserved') S.form.reservationRemark = '';
+      render(); return;
     }
     S.form[k.slice(5)] = v;
     if (S.modal && S.modal.type === 'add-vehicle-claim' && k === 'form-amount') updateVehicleClaimSummary();
@@ -1660,6 +1741,7 @@ function onClick(e) {
       S.modal = { type:'edit', carId:id, floor:c.status==='FloorPlan',returnTo:dashboardBack };
       S.form = { model:c.model, submodel:c.submodel, color:c.color, location:c.location,
                  vin:c.vin, buyPrice:c.buyPrice, status:c.stockStatus || c.status, receiveDate:c.receiveDate,
+                 reservationRemark:(c.stockStatus || c.status) === 'Reserved' ? (c.reservationRemark || '') : '',
                  paymentDueDate:c.paymentDueDate||'', batteryNumber:c.batteryNumber||'',
                  frontMotorNumber:c.frontMotorNumber||'', manufactureYear:c.manufactureYear||'' };
       render(); break;
@@ -1669,6 +1751,17 @@ function onClick(e) {
       S.modal = { type:'transfer', carId:id, returnTo:dashboardBack };
       S.form = { transferDate: today(), transferTo:'' };
       render(); break;
+
+    case 'open-restore-transfer':
+    case 'open-restore-delivery': {
+      var restoreDelivery = act === 'open-restore-delivery';
+      var restoreCar = carById(id);
+      if (!can().restoreCars || !restoreCar || restoreCar.status !== (restoreDelivery ? 'Delivered' : 'Transferred')) break;
+      S.modal = { type:restoreDelivery ? 'restore-delivery' : 'restore-transfer', carId:id };
+      S.form = { status:'Available' };
+      if (restoreDelivery) S.form.claimIds = (restoreCar.claims || []).map(function (claim) { return claim.id; });
+      render(); break;
+    }
 
     case 'open-deliver':
       if (!can().stock || !carById(id) || !isStockStatus(carById(id).status)) break;
@@ -1810,6 +1903,7 @@ function doConfirm() {
                     vin:f.vin, buyPrice:f.buyPrice, status:f.status, receiveDate:f.receiveDate,
                     paymentDueDate:f.paymentDueDate, batteryNumber:f.batteryNumber,
                     frontMotorNumber:f.frontMotorNumber, manufactureYear:f.manufactureYear };
+    if (f.status === 'Reserved') payload.reservationRemark = f.reservationRemark || '';
     if (m.type === 'add') call(m.floor?'addFloorCar':'addCar', { payload: payload, role: S.role }, closeModal);
     else                  call(m.floor?'updateFloorCar':'updateCar', { carId: m.carId, payload: payload, role: S.role }, closeModal);
     return;
@@ -1819,6 +1913,15 @@ function doConfirm() {
     if (!f.transferDate) return toast('กรุณาระบุวันที่ตัดขาย', true);
     call('transferCar', { carId: m.carId, role: S.role,
       payload: { transferDate:f.transferDate, transferTo:f.transferTo } }, closeModal);
+    return;
+  }
+
+  if (m.type === 'restore-transfer' || m.type === 'restore-delivery') {
+    if (!can().restoreCars) return;
+    var restorePayload = {status:f.status};
+    if (f.status === 'Reserved') restorePayload.reservationRemark = f.reservationRemark || '';
+    if (m.type === 'restore-delivery') restorePayload.claimIds = f.claimIds;
+    call(m.type === 'restore-delivery' ? 'restoreDeliveredCar' : 'restoreTransferredCar', { carId:m.carId, role:S.role, payload:restorePayload }, closeModal);
     return;
   }
 

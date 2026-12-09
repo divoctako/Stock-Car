@@ -37,12 +37,15 @@ test('navigation, edit controls and settings match the role matrix',async()=>{
   const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
   vm.runInContext(source.replace("if (document.readyState === 'loading')","globalThis.ui={S,can,derive,viewSidebar,viewSettings,viewStock,allowedTabs};\nif (document.readyState === 'loading')"),context);
   const {S,can,derive,viewSidebar,viewSettings,viewStock,allowedTabs}=context.ui;
-  S.cars=[{id:1,vin:'ACTIVE',model:'Seal',submodel:'Premium',color:'ขาว',status:'Available'}];
+  S.cars=[{id:1,vin:'ACTIVE',model:'Seal',submodel:'Premium',color:'ขาว',status:'Reserved',reservationRemark:'คุณบี <VIP>'}];
   const tabs=['dashboard-stock','floor','stock','dashboard-claims','claims','inspect','claimsdone','transfers','settings'];
   for(const role of ['admin','sales','keeper','claim']){
     S.role=role;const sidebar=viewSidebar(derive());
     for(const tab of tabs)assert.equal(sidebar.includes('data-v="'+tab+'"'),allowedTabs(role).includes(tab),role+': '+tab);
     assert.equal(can().stock,['admin','keeper'].includes(role));assert.equal(can().claims,['admin','claim'].includes(role));
+    const stockPage=viewStock(derive());
+    assert.equal(stockPage.includes('คุณบี &lt;VIP&gt;'),role!=='claim');
+    assert.equal(stockPage.includes('data-act="open-edit"'),['admin','keeper'].includes(role));
   }
   S.role='keeper';const settings=viewSettings();assert.match(settings,/ตั้งค่าเกี่ยวกับรถ/);assert.match(settings,/data-group="models"/);assert.doesNotMatch(settings,/data-group="banks"|show-role-password|open-role-password/);
   S.role='claim';const bankSettings=viewSettings();assert.match(bankSettings,/data-group="banks"/);assert.doesNotMatch(bankSettings,/data-group="models"|setting-status|setting-month|show-role-password|open-role-password/);

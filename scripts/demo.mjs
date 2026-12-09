@@ -1,16 +1,25 @@
 // Local mockup only. Never imported by production API routes.
 import http from 'node:http';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { snapshot, mutate, readActions, writeActions, previewCarImport,authorizeRole } from '../lib/domain.js';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AppError, snapshot, mutate, readActions, writeActions, previewCarImport,authorizeRole } from '../lib/domain.js';
 import {verifyPassword,revealRolePassword} from '../lib/passwords.js';
 import {createDemoState} from '../lib/demo-state.js';
-process.env.ROLE_PASSWORD_KEY ||= randomBytes(32).toString('hex');
 import { sameOrigin, bodyJson } from '../lib/http.js';
-let state = createDemoState();
-// Optional local snapshot lets a developer restart the demo without discarding edits.
-let savedDemo;
-if (process.env.DEMO_SNAPSHOT) savedDemo = JSON.parse(await readFile(process.env.DEMO_SNAPSHOT, 'utf8'));
+const port = Number(process.env.PORT || 3000);
+const stateFile = process.env.DEMO_STATE_FILE ? resolve(process.env.DEMO_STATE_FILE) : fileURLToPath(new URL(`../.demo-runtime/state-${port}.json`, import.meta.url));
+const saved = await readFile(stateFile, 'utf8').then(JSON.parse).catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+  return null;
+});
+const localRolePasswordKey = saved?.localRolePasswordKey || randomBytes(32).toString('hex');
+process.env.ROLE_PASSWORD_KEY ||= localRolePasswordKey;
+let state = saved?.state || createDemoState();
+// A developer can seed a new Demo with an earlier data snapshot.
+const savedDemo = !saved && process.env.DEMO_SNAPSHOT ? JSON.parse(await readFile(process.env.DEMO_SNAPSHOT, 'utf8')) : null;
 if (savedDemo) {
   const saved = savedDemo;
   state.config = { ...state.config, ...saved.config }; state.cars = saved.cars; state.otherClaims = saved.otherClaims || [];
@@ -18,6 +27,18 @@ if (savedDemo) {
   state.roleCredentials = saved.roleCredentials || state.roleCredentials;
   state.nextCarId = Math.max(0, ...state.cars.map(car => car.id)) + 1;
   state.nextClaimId = Math.max(0, ...state.otherClaims.map(claim => claim.id), ...state.cars.flatMap(car => (car.claims || []).map(claim => claim.id))) + 1;
+}
+function saveDemoState(draft) {
+  const temporaryFile = `${stateFile}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(stateFile), {recursive:true});
+    writeFileSync(temporaryFile, JSON.stringify({state:draft,localRolePasswordKey}), {mode:0o600});
+    renameSync(temporaryFile,stateFile);
+  } catch (error) {
+    try { rmSync(temporaryFile, {force:true}); } catch {}
+    console.error('Demo save failed:',error.code || error.name);
+    throw new AppError('บันทึกข้อมูล Demo ลงไฟล์ในเครื่องไม่สำเร็จ',500,'DEMO_SAVE_FAILED');
+  }
 }
 const sessions = new Map();
 const receipts = new Map();
@@ -58,6 +79,7 @@ http.createServer(async (req, res) => {
       if (receipts.has(body.requestId)) return send(200, snapshot(state, receipts.get(body.requestId),identity.role));
       const draft = structuredClone(state);
       const result = mutate(draft, body);
+      saveDemoState(draft);
       state = draft;
       if (body.requestId) receipts.set(body.requestId, result.message);
       return send(200, snapshot(state, result.message,identity.role));
@@ -69,4 +91,4 @@ http.createServer(async (req, res) => {
     if (asset[0] === 'index.html') content = content.toString().replace('<title>', '<title>Mockup · ').replace('</body>', '<div class="demo-notice" style="position:fixed;bottom:8px;right:12px;z-index:90;padding:6px 12px;border-radius:9px;background:#ffffffed;border:1px solid #dce4ed;color:#526174;font:11px Kanit,sans-serif;pointer-events:none">DEMO · ข้อมูลจำลองทุกแท็บ · ทุกรหัส demo1234</div></body>');
     res.end(content);
   } catch (error) { send(error.status || 400, {ok:false,error:error.code || 'VALIDATION',message:error.message}); }
-}).listen(Number(process.env.PORT || 3000), '127.0.0.1', () => console.log('Mockup: http://localhost:' + (process.env.PORT || 3000) + ' | PIN: demo1234 | In-memory sample data only'));
+}).listen(port, '127.0.0.1', () => console.log('Mockup: http://localhost:' + port + ' | Initial PIN: demo1234 | Demo saves locally'));

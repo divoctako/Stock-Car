@@ -143,6 +143,10 @@ html[data-theme] .busy {background:rgba(10,29,22,.35);backdrop-filter:none}
 .row-actions {display:flex;align-items:center;gap:8px}.row-menu {position:relative}.row-menu summary {display:flex;align-items:center;justify-content:center;width:44px;height:44px;list-style:none;cursor:pointer;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:20px}
 .row-menu summary::-webkit-details-marker {display:none}.row-menu[open] .row-actions {display:flex;flex-wrap:wrap;margin-top:8px}
 .stock-reports {margin-top:20px}.stock-reports>summary {padding:16px 4px;cursor:pointer;font-size:15px;font-weight:500;color:var(--text-2)}
+.vehicle-report table.data {min-width:740px}
+.report-submodel {color:var(--faint)}
+.reservation-remark {max-width:16rem;margin-top:4px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+[data-in="form-reservationRemark"] {width:100%;resize:vertical}
 .modal-feedback:empty{display:none}.modal-feedback{margin-top:16px;padding:12px 16px;border:1px solid var(--red-border);border-radius:12px;background:var(--red-bg);color:var(--red);font-size:13px}
 html[data-theme] .drawer-toggle,html[data-theme] .drawer-close,.drawer-backdrop {display:none}
 .skeleton-shell {width:min(1100px,90vw);margin:60px auto}.skeleton-line,.skeleton-box {background:var(--neutral-bg);border-radius:16px;animation:skeleton-pulse 1.5s ease-in-out infinite}
@@ -175,6 +179,8 @@ html[data-theme] .drawer-toggle,html[data-theme] .drawer-close,.drawer-backdrop 
 .stat-link{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;padding:4px 0;border:0;background:transparent;color:var(--primary);font-size:13px;font-weight:500;text-align:left}
 .stat-link:hover{text-decoration:underline}
 html[data-theme] .stock-table-wrap{overflow:clip}
+.sticky-vehicle-table thead {position:relative;z-index:2}
+html[data-theme] .sticky-vehicle-table thead th {background:var(--surface-muted);border-bottom:1px solid var(--border)}
 .stock-scroll-controls{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);background:var(--surface)}
 .stock-scroll-track{flex:1;min-width:0;color:var(--muted);font-size:13px}
 .stock-scrollbar{width:100%;overflow-x:scroll;overflow-y:hidden;height:20px;margin-top:4px;scrollbar-color:var(--primary) var(--surface-muted);scrollbar-width:auto}
@@ -263,3 +269,117 @@ html[data-theme] .stock-color-segment:focus-visible{outline:0;box-shadow:inset 0
 @media(max-width:767px){html[data-theme] .stock-color-card{padding:16px}.stock-color-head{flex-direction:column;gap:8px}.stock-color-total{font-size:14px}.stock-color-row{grid-template-columns:minmax(0,1fr) 36px;gap:6px;padding:10px 0}.stock-color-label{grid-column:1/3;flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:2px 8px}.stock-color-row-total{font-size:17px}.stock-color-axis{grid-template-columns:minmax(0,1fr) 36px;gap:6px}.stock-color-axis>span:first-child{display:none}.stock-color-legend{gap:8px 14px}.stock-color-grid{height:26px}.stock-color-breakdown{gap:4px 10px}}
 @media(min-width:1200px) and (max-width:1439px){html[data-theme] .claims-stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(min-width:1440px){html[data-theme] .claims-stat-grid{grid-template-columns:repeat(5,minmax(0,1fr))}html[data-theme] .claims-stat-grid .kpi-head{align-items:flex-start}html[data-theme] .claims-stat-grid .stat-value{font-size:30px}html[data-theme] .claims-stat-grid .stat-value.long{font-size:clamp(24px,1.7vw,30px)}}
+
+/* Shared type and spacing for the compact layout. */
+html[data-theme] {
+  --type-body: 13px;
+  --type-small: 12px;
+  --type-heading: 16px;
+  --control-height: 36px;
+  --panel-padding: 16px;
+  --panel-gap: 12px;
+}
+html[data-theme] body {font-size:var(--type-body);line-height:1.5}
+html[data-theme] .app {padding:16px;gap:var(--panel-gap)}
+html[data-theme] .body-row {gap:var(--panel-gap)}
+html[data-theme] header.topbar {min-height:68px;padding:8px 14px;gap:10px}
+html[data-theme] .brand-lockup {--brand-scale:.60}
+html[data-theme] .brand-th {font-size:var(--type-body)}
+html[data-theme] .user-name {font-size:var(--type-body)}
+html[data-theme] .role-pill {min-height:var(--control-height);padding:5px 10px;font-size:var(--type-small)}
+html[data-theme] .icon-btn-dark, html[data-theme] .modal-x,
+html[data-theme] .drawer-toggle, html[data-theme] .drawer-close {
+  width:var(--control-height);height:var(--control-height);min-width:var(--control-height);
+}
+html[data-theme] nav.sidebar {padding:12px 8px;gap:4px}
+html[data-theme] .nav-btn {min-height:var(--control-height);padding:7px 9px;gap:8px;font-size:var(--type-body)}
+html[data-theme] .nav-label {padding:4px 9px 9px}
+html[data-theme] .nav-label, html[data-theme] .nav-badge, html[data-theme] .nav-btn.on .nav-badge,
+html[data-theme] .perm-hint, html[data-theme] p.sub {font-size:var(--type-small)}
+
+html[data-theme] h1.page {font-size:22px}
+html[data-theme] .page-head, html[data-theme] .page-head-simple {padding:12px var(--panel-padding);margin-bottom:var(--panel-gap)}
+html[data-theme] .card-pad, html[data-theme] .card-pad-lg {padding:var(--panel-padding)}
+html[data-theme] .card-title {font-size:var(--type-heading);margin-bottom:12px}
+html[data-theme] .latest-head .card-title {margin-bottom:0}
+html[data-theme] .stock-color-head .card-title {margin-bottom:4px}
+.latest-head, .card-head-tbl {padding:12px var(--panel-padding)}
+html[data-theme] .stat-grid, html[data-theme] .stat-grid-3,
+html[data-theme] .grid-2, html[data-theme] .grid-2-eq {gap:var(--panel-gap);margin-bottom:var(--panel-gap)}
+html[data-theme] .stat-card {padding:14px;min-height:0}
+.kpi-head {gap:8px;margin-bottom:8px}
+.kpi-icon {width:32px;height:32px}
+.kpi-icon svg {width:19px;height:19px}
+html[data-theme] .stat-label {font-size:var(--type-body)}
+html[data-theme] .stat-grid .stat-value, html[data-theme] .stat-grid-3 .stat-value {font-size:28px}
+html[data-theme] .stat-grid .stat-value.long, html[data-theme] .stat-grid-3 .stat-value.long {font-size:clamp(20px,2vw,25px)}
+html[data-theme] .stat-sub {margin-top:6px}
+html[data-theme] .stat-unit, html[data-theme] .stat-sub, html[data-theme] .card-title-note,
+html[data-theme] .bar-label, html[data-theme] .bar-count, .stock-color-label>span,
+.stock-color-legend, .stock-color-segment, .stock-color-row-total, .stock-color-caption {font-size:var(--type-small)}
+.stock-color-label strong, .stock-color-total {font-size:var(--type-body)}
+.stock-color-row {padding:6px 0}
+.stock-reports {margin-top:12px}
+.stock-reports>summary {padding:10px 4px;font-size:var(--type-body)}
+
+html[data-theme] table.data {font-size:var(--type-body);line-height:1.45}
+html[data-theme] table.data th {padding:8px 10px;font-size:var(--type-small)}
+html[data-theme] table.data td {padding:7px 10px}
+.latest-table small {font-size:var(--type-small)}
+html[data-theme] .pill, html[data-theme] .pill-pay, html[data-theme] .pill-sm {padding:2px 8px;font-size:var(--type-small)}
+.filters, .stock-filter-grid, .row-actions {gap:8px}
+.stock-filters, .stock-scroll-controls {padding:10px 12px}
+.stock-search-row {margin-bottom:8px}
+.stock-scroll-track, .stock-filter-field, .stock-filter-summary {font-size:var(--type-small)}
+html[data-theme] .btn, html[data-theme] .btn-md, html[data-theme] .btn-sm,
+html[data-theme] .claim-subtab, html[data-theme] .stat-link, html[data-theme] button.clear-filters,
+.row-menu summary {min-height:var(--control-height);font-size:var(--type-body);padding:5px 10px}
+.row-menu summary {width:var(--control-height);height:var(--control-height);padding:0;font-size:18px}
+html[data-theme] :is(.search-wrap input, select.filter, label.fld input, label.fld select, label.fld textarea,
+  label.fld-sm input, label.fld-sm select, .login-field input, .login-field select, .setting-value,
+  .row-inline input, .claim-edit input, .stock-filter-field input) {
+  min-height:var(--control-height);padding-block:6px;font-size:var(--type-body);
+}
+
+html[data-theme] .modal-head, html[data-theme] .modal-body, html[data-theme] .modal-foot {padding:12px var(--panel-padding)}
+html[data-theme] .modal-title {font-size:18px}
+html[data-theme] .form-grid {gap:10px 12px}
+html[data-theme] label.fld, html[data-theme] label.fld-sm {gap:4px;font-size:var(--type-small)}
+html[data-theme] .car-details-modal .modal-body {padding:12px var(--panel-padding)}
+html[data-theme] .claim-title, html[data-theme] .claim-money .val,
+html[data-theme] .setting-advanced summary {font-size:var(--type-heading)}
+.claim-title span, .claim-item, .note, html[data-theme] .sum-bar, .car-line {font-size:var(--type-body)}
+html[data-theme] .claim-meta, html[data-theme] .claim-meta2, .claim-item .d2, .claim-money .out,
+.dashboard-car-details dt, .dashboard-car-row>span:first-child>span {font-size:var(--type-small)}
+.claim-card-head {gap:10px;margin-bottom:10px}
+.claim-items {padding-top:8px;gap:5px}
+.stack {gap:10px}
+.claim-item, .claim-edit, .car-line, .note, html[data-theme] .sum-bar {padding:8px 10px}
+.dashboard-car-row {padding:9px 12px;font-size:var(--type-body)}
+.dashboard-car-details {gap:10px;margin:12px 0}
+.dashboard-car-details dd {font-size:var(--type-body)}
+.setting-card-head, .setting-card-foot, .setting-advanced summary,
+.setting-advanced-body, html[data-theme] .settings-toolbar {padding:12px var(--panel-padding)}
+.setting-options {padding:8px 12px}
+html[data-theme] .setting-icon, html[data-theme] :is(.btn-del, .setting-remove) {
+  width:var(--control-height);min-width:var(--control-height);height:var(--control-height);min-height:var(--control-height);
+}
+html[data-theme] .login-card {padding:24px;gap:12px}
+html[data-theme] .login-title {font-size:21px}
+.login-field {font-size:var(--type-body);gap:6px;margin-top:8px}
+.toast, .boot, .boot-err {font-size:var(--type-body)}
+
+@media (max-width:767px) {
+  html[data-theme] {--panel-padding:12px;--panel-gap:8px}
+  html[data-theme] .app {padding:8px}
+  html[data-theme] .body-row {gap:0}
+  html[data-theme] header.topbar {padding:8px}
+  html[data-theme] .brand-lockup {--brand-scale:.45}
+  html[data-theme] h1.page {font-size:20px}
+  html[data-theme] .stat-card {padding:12px}
+  html[data-theme] .stat-grid .stat-value, html[data-theme] .stat-grid-3 .stat-value {font-size:24px}
+  html[data-theme] .stat-grid .stat-value.long, html[data-theme] .stat-grid-3 .stat-value.long {font-size:21px}
+}
+@media (pointer:coarse) {
+  html[data-theme] {--control-height:44px}
+}
