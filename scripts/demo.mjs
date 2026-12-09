@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AppError, snapshot, mutate, readActions, writeActions, previewCarImport,authorizeRole } from '../lib/domain.js';
+import { AppError, snapshot, mutate, readActions, writeActions, previewCarImport, previewDeliveryCsv, authorizeRole } from '../lib/domain.js';
 import {verifyPassword,revealRolePassword} from '../lib/passwords.js';
 import {createDemoState} from '../lib/demo-state.js';
 import { sameOrigin, bodyJson } from '../lib/http.js';
@@ -42,7 +42,7 @@ function saveDemoState(draft) {
 }
 const sessions = new Map();
 const receipts = new Map();
-const assets = { '/stock-import-template.csv': ['stock-import-template.csv','text/csv'], '/premium.css': ['premium.css', 'text/css'], '/pijithet-logo.png': ['pijithet-logo.png', 'image/png'], '/': ['index.html','text/html'], '/index.html': ['index.html','text/html'], '/app.js': ['app.js','text/javascript'], '/theme.js': ['theme.js','text/javascript'], '/styles.css': ['styles.css','text/css'] };
+const assets = { '/stock-delivery-template.csv': ['stock-delivery-template.csv','text/csv'], '/stock-import-template.csv': ['stock-import-template.csv','text/csv'], '/premium.css': ['premium.css', 'text/css'], '/pijithet-logo.png': ['pijithet-logo.png', 'image/png'], '/': ['index.html','text/html'], '/index.html': ['index.html','text/html'], '/app.js': ['app.js','text/javascript'], '/theme.js': ['theme.js','text/javascript'], '/styles.css': ['styles.css','text/css'] };
 http.createServer(async (req, res) => {
   const send = (status, data) => { res.statusCode = status; res.setHeader('Content-Type','application/json; charset=utf-8'); res.end(JSON.stringify(data)); };
   res.setHeader('Cache-Control', 'no-store');
@@ -74,6 +74,7 @@ http.createServer(async (req, res) => {
       if(identity.role!=='admin')body.role=identity.role;
       if(body.action==='revealRolePassword')return send(200,revealRolePassword(state,identity,body.payload?.targetRole,'demo1234'));
       if (body.action === 'previewImportCars') return send(200, previewCarImport(state,body));
+      if (body.action === 'previewDeliveryCsv') return send(200, previewDeliveryCsv(state,body));
       if (readActions.has(body.action)) return send(200, {...snapshot(state,'',identity.role),sessionRole:identity.role});
       if (!writeActions.has(body.action)) return send(400, {ok:false,message:'ไม่รู้จักคำสั่ง'});
       if (receipts.has(body.requestId)) return send(200, snapshot(state, receipts.get(body.requestId),identity.role));
@@ -87,6 +88,7 @@ http.createServer(async (req, res) => {
     const asset = assets[pathname];
     if (!asset) { res.statusCode=404;res.end('Not found');return; }
     res.setHeader('Content-Type', asset[1] + (asset[1].startsWith('text/') ? '; charset=utf-8' : ''));
+    if (asset[1] === 'text/csv') res.setHeader('Content-Disposition', `attachment; filename="${asset[0]}"`);
     let content = await readFile(new URL('../public/' + asset[0], import.meta.url));
     if (asset[0] === 'index.html') content = content.toString().replace('<title>', '<title>Mockup · ').replace('</body>', '<div class="demo-notice" style="position:fixed;bottom:8px;right:12px;z-index:90;padding:6px 12px;border-radius:9px;background:#ffffffed;border:1px solid #dce4ed;color:#526174;font:11px Kanit,sans-serif;pointer-events:none">DEMO · ข้อมูลจำลองทุกแท็บ · ทุกรหัส demo1234</div></body>');
     res.end(content);

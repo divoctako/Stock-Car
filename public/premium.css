@@ -368,6 +368,21 @@ html[data-theme] .login-card {padding:24px;gap:12px}
 html[data-theme] .login-title {font-size:21px}
 .login-field {font-size:var(--type-body);gap:6px;margin-top:8px}
 .toast, .boot, .boot-err {font-size:var(--type-body)}
+html[data-theme] .busy-saving {background:transparent}
+.toast {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 12px}
+.operation-leave {animation:operation-leave 180ms ease-in both;pointer-events:none}
+.operation-highlight:not(tr), .operation-highlight > td {
+  animation:operation-highlight 1500ms ease-out;
+}
+@keyframes operation-leave {
+  to {opacity:0;transform:translateX(12px)}
+}
+@keyframes operation-highlight {
+  0%, 35% {background-color:var(--primary-soft);box-shadow:inset 0 -2px var(--primary-border)}
+}
+@media(prefers-reduced-motion:reduce) {
+  .operation-highlight:not(tr), .operation-highlight > td {outline:2px solid var(--primary-border);outline-offset:-2px}
+}
 
 @media (max-width:767px) {
   html[data-theme] {--panel-padding:12px;--panel-gap:8px}

@@ -6,12 +6,12 @@ import {initialState,snapshot,authorizeRole,writeActions,mutate} from '../lib/do
 import {cookie,sessionIdentity} from '../lib/auth.js';
 
 test('role action matrix denies Sale writes and keeps Stock and Claim responsibilities separate',()=>{
-  const stock=['addFloorCar','updateFloorCar','promoteFloorCar','addCar','updateCar','importCars','previewImportCars','transferCar','deliverCar'];
+  const stock=['addFloorCar','updateFloorCar','promoteFloorCar','addCar','updateCar','importCars','previewImportCars','transferCar','deliverCar','previewDeliveryCsv','deliverCarsCsv'];
   const claims=['saveClaims','addVehicleClaim','markInspected'];
   const state=initialState();
   for(const role of ['admin','sales','keeper','claim']) {
     const identity={role,version:0};
-    for(const action of [...writeActions,'previewImportCars','revealRolePassword','bootstrap','refresh']) {
+    for(const action of [...writeActions,'previewImportCars','previewDeliveryCsv','revealRolePassword','bootstrap','refresh']) {
       const allowed=role==='admin'||['bootstrap','refresh'].includes(action)||(action==='saveConfig'&&['keeper','claim'].includes(role))||(role==='keeper'&&stock.includes(action))||(role==='claim'&&claims.includes(action));
       const run=()=>authorizeRole(state,identity,{action,role});
       if(allowed)assert.doesNotThrow(run,role+': '+action);else assert.throws(run,error=>error.status===403,role+': '+action);
@@ -46,6 +46,7 @@ test('navigation, edit controls and settings match the role matrix',async()=>{
     const stockPage=viewStock(derive());
     assert.equal(stockPage.includes('คุณบี &lt;VIP&gt;'),role!=='claim');
     assert.equal(stockPage.includes('data-act="open-edit"'),['admin','keeper'].includes(role));
+    assert.equal(stockPage.includes('data-act="open-deliver-csv"'),['admin','keeper'].includes(role));
   }
   S.role='keeper';const settings=viewSettings();assert.match(settings,/ตั้งค่าเกี่ยวกับรถ/);assert.match(settings,/data-group="models"/);assert.doesNotMatch(settings,/data-group="banks"|show-role-password|open-role-password/);
   S.role='claim';const bankSettings=viewSettings();assert.match(bankSettings,/data-group="banks"/);assert.doesNotMatch(bankSettings,/data-group="models"|setting-status|setting-month|show-role-password|open-role-password/);

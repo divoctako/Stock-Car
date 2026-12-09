@@ -40,6 +40,7 @@ var MODAL_META = {
   'promote-floor':['นำรถเข้า Stock','ตรวจข้อมูลครบก่อนย้ายจาก Floor Plan','ยืนยันนำเข้า Stock','720px'],
   'role-password':['ตั้งรหัสผ่านตำแหน่ง','กำหนดรหัสผ่านใหม่สำหรับการเข้าสู่ระบบ','บันทึกรหัสผ่าน','520px'],
   'import-cars':['นำเข้ารถจาก CSV','ตรวจข้อมูลก่อนเพิ่มรถใหม่เข้าสต๊อก','ยืนยันนำเข้า','1040px'],
+  'deliver-csv':['ส่งมอบรถจาก CSV','ตรวจข้อมูลส่งมอบและรายการเคลมก่อนบันทึก','ยืนยันส่งมอบทั้งหมด','1040px'],
   'dashboard-group':['รายการรถจากกราฟ','เลือกรถเพื่อดูรายละเอียดและจัดการ','','900px'],
   'dashboard-car':['รายละเอียดรถ','ข้อมูลรถจากสต๊อก','','780px'],
   'select-claim-car': ['เพิ่มงานเคลมเกี่ยวกับรถ','ขั้นตอน 1 จาก 2 · ค้นหาและเลือกรถได้หลายคัน','ถัดไป','780px'],
@@ -167,15 +168,15 @@ function readRole() {
 }
 function saveRole(r) { try { window.localStorage.setItem('csm_role', r); } catch (e) {} }
 
-function toast(msg, isErr) {
-  S.toast = { msg: msg, err: !!isErr };
+function toast(msg, isErr, destination) {
+  S.toast = { msg: msg, err: !!isErr, destination:destination };
   renderToast();
   if (isErr && S.modal) {
     var feedback = document.getElementById('modal-feedback');
     if (feedback) feedback.textContent = msg;
   }
   if (_toastTimer) clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(function () { S.toast = null; renderToast(); }, isErr ? 4200 : 2600);
+  _toastTimer = setTimeout(function () { S.toast = null; renderToast(); }, destination ? 10000 : isErr ? 4200 : 2600);
 }
 
 // ------------------------------------------------------------
@@ -185,6 +186,7 @@ var _rendering = false;
 var _stockScrollObserver = null;
 var _tableHeaderObserver = null;
 var _returnFocus = '', _restoreFocus = false, _modalType = '';
+var _savingButton = null;
 
 function render() {
   // กัน render ซ้อน: การเปลี่ยน innerHTML จะทำให้เกิด blur/change ย้อนกลับเข้ามา
@@ -237,12 +239,14 @@ function render() {
 }
 function renderToast() {
   var t = S.toast;
+  var destination = t && t.destination;
   document.getElementById('toast-root').innerHTML = t
-    ? '<div class="toast' + (t.err ? ' err' : '') + '">' + esc(t.msg) + '</div>' : '';
+    ? '<div class="toast' + (t.err ? ' err' : '') + '"><span role="' + (t.err ? 'alert' : 'status') + '">' + esc(t.msg) + '</span>' +
+      (destination ? '<button class="btn-sm soft" data-act="toast-destination">ไปที่' + esc(OPERATION_TABS[destination.tab]) + '</button>' : '') + '</div>' : '';
 }
 function renderBusy() {
   document.getElementById('busy-root').innerHTML = S.busy
-    ? '<div class="busy"><div class="spinner"></div></div>' : '';
+    ? (_savingButton ? '<div class="busy busy-saving" aria-hidden="true"></div>' : '<div class="busy"><div class="spinner"></div></div>') : '';
 }
 
 // ------------------------------------------------------------
@@ -655,7 +659,7 @@ function viewSettings() {
     return '<label class="fld"><span>เดือน ' + String(index + 1).padStart(2, '0') + '</span><input data-in="setting-month" data-k="setting-month-' + index + '" data-idx="' + index + '" value="' + esc(name) + '" maxlength="80"></label>';
   }).join('');
   return '<div class="page-head settings-page-head"><div><h1 class="page">ตั้งค่า</h1><p class="sub">'+(S.role==='keeper'?'ตั้งค่าเกี่ยวกับรถ: รุ่น สี สถานที่ และชื่อสถานะรถ':S.role==='claim'?'ตั้งค่าบัญชีธนาคารและชื่อรายการเคลม':'จัดการตัวเลือก Dropdown ทั้งระบบจากที่เดียว')+'</p></div><span id="settings-state" class="pill ' + (S.settingsDirty ? 'c-amber' : 'c-green') + '">' + (S.settingsDirty ? 'มีการเปลี่ยนแปลงที่ยังไม่บันทึก' : 'ใช้ค่าที่บันทึกแล้ว') + '</span></div>' +
-    '<div class="settings-toolbar"><p>ปรับชื่อ ลำดับ และตัวเลือก แล้วกดบันทึกเพื่อให้ทั้งทีมใช้งาน</p><div><button class="btn btn-outline" data-act="settings-reload">โหลดค่าล่าสุด</button><button id="settings-save" class="btn btn-primary" data-act="settings-save"' + (!S.settingsDirty ? ' disabled' : '') + '>บันทึกการตั้งค่า</button></div></div>' +
+    '<div class="settings-toolbar" data-operation-record="settings"><p>ปรับชื่อ ลำดับ และตัวเลือก แล้วกดบันทึกเพื่อให้ทั้งทีมใช้งาน</p><div><button class="btn btn-outline" data-act="settings-reload">โหลดค่าล่าสุด</button><button id="settings-save" class="btn btn-primary" data-act="settings-save"' + (!S.settingsDirty ? ' disabled' : '') + '>บันทึกการตั้งค่า</button></div></div>' +
     (S.role==='admin'?'<section class="card card-pad" style="margin-bottom:20px"><h2 class="card-title">รหัสผ่านแต่ละตำแหน่ง</h2><p class="sub">Admin จัดการรหัสผ่านได้ ผู้ใช้ต้องเข้าสู่ระบบตามตำแหน่ง กดดูรหัสปัจจุบันได้เฉพาะ Admin</p><div class="role-password-list">'+Object.keys(ROLES).map(function(role){return '<div><strong>'+esc(ROLES[role].label)+'</strong><span class="sub">'+(S.rolePasswordStatus[role]?'ตั้งรหัสผ่านแล้ว':role==='admin'?'ใช้รหัส Admin เริ่มต้น':'ยังไม่เปิดใช้งาน')+'</span><button class="btn btn-outline" data-act="show-role-password" data-v="'+role+'">ดูรหัสปัจจุบัน '+esc(ROLES[role].label)+'</button><button class="btn btn-outline" data-act="open-role-password" data-v="'+role+'">ตั้งรหัสผ่าน '+esc(ROLES[role].label)+'</button></div>';}).join('')+'</div></section>':'') +
     '<div class="setting-grid">' + groups + '</div>' +
     (S.role!=='claim'?'<details class="card setting-advanced"><summary>ชื่อสถานะ'+(S.role==='admin'?'และเดือน':'รถ')+'ที่แสดงใน Dropdown <span>ปรับข้อความแสดงผล</span></summary><div class="setting-advanced-body"><p class="sub">เปลี่ยนได้เฉพาะชื่อที่แสดง สถานะยังทำงานตามขั้นตอนเดิม</p><div class="setting-label-grid">' + fixed + '</div>'+(S.role==='admin'?'<h2>ชื่อเดือน</h2><div class="setting-month-grid">' + months + '</div>':'')+'</div></details>':'') +
@@ -854,7 +858,7 @@ function viewLatestCars(d) {
     '<button class="btn btn-primary" data-act="view-stock">ดูสต๊อกทั้งหมด</button></div><div class="scroll-x"><table class="data latest-table"><thead><tr><th>#</th><th>รุ่นรถ / VIN</th><th>สี</th><th>สถานะ</th><th>อายุสต๊อก</th><th>วันที่รับเข้า</th><th>จัดการ</th></tr></thead><tbody>' +
     rows.map(function (car,i) {
       var sm = statusMeta(car.status);
-      return '<tr><td>' + (i+1) + '</td><td><button class="dashboard-car-link" data-act="open-dashboard-car" data-id="' + car.id + '"><strong>' + esc(car.model) + '</strong><small>' + esc(car.vin) + '</small></button></td>' +
+      return '<tr data-operation-record="car-' + car.id + '"><td>' + (i+1) + '</td><td><button class="dashboard-car-link" data-act="open-dashboard-car" data-id="' + car.id + '"><strong>' + esc(car.model) + '</strong><small>' + esc(car.vin) + '</small></button></td>' +
         '<td><span class="dot" style="background:' + esc(colorHex(car.color)) + '"></span> ' + esc(car.color) + '</td><td><span class="pill ' + sm[1] + '">' + esc(sm[0]) + '</span></td>' +
         '<td>' + ageTag(daysSince(car.receiveDate)) + '</td><td>' + esc(car.receiveDate || '—') + '</td><td><details class="row-menu"><summary aria-label="จัดการรถ ' + esc(car.vin) + '">⋯</summary><div class="row-actions">' +
         '<button class="btn-sm ghost" data-act="view-stock" data-id="' + car.id + '">ดูในสต๊อก</button>' +
@@ -918,14 +922,14 @@ function floorMissing(car){return Object.keys(FLOOR_REQUIRED).filter(function(ke
 function viewFloor(){
   var all=S.cars.filter(function(c){return c.status==='FloorPlan';}),query=S.floorQuery.trim().toLowerCase();
   var rows=all.filter(function(c){return [c.vin,c.model,c.submodel,c.color,c.location,c.batteryNumber,c.frontMotorNumber].join(' ').toLowerCase().indexOf(query)>=0;});
-  return '<div class="page-head"><div><h1 class="page">รถใน Floor Plan</h1><p class="sub">รถที่รอข้อมูลครบก่อนเข้า Stock · '+all.length+' คัน</p></div><div style="flex:1"></div>'+(can().stock?'<button class="btn btn-outline" data-act="open-import-cars">นำเข้า CSV</button><button class="btn btn-primary" data-act="open-add">+ เพิ่มรถใน Floor Plan</button>':'')+'</div><div class="filters">'+searchBox('floor',S.floorQuery,'ค้นหา VIN รุ่น สี หรือสถานที่…','ค้นหารถใน Floor Plan')+'</div><div class="table-wrap"><div class="scroll-x"><table class="data sticky-vehicle-table" style="min-width:1000px"><thead><tr><th>VIN</th><th>รุ่น / รุ่นย่อย</th><th>สี / สถานที่</th><th>วันที่รับ / ครบจ่าย</th><th>ความครบถ้วน</th><th>จัดการ</th></tr></thead><tbody>'+rows.map(function(c){var missing=floorMissing(c);return '<tr><td>'+esc(c.vin||'ยังไม่ระบุ VIN')+'</td><td>'+esc(c.model||'—')+'<br>'+esc(c.submodel||'—')+'</td><td>'+esc(c.color||'—')+'<br>'+esc(c.location||'—')+'</td><td>'+esc(c.receiveDate||'—')+'<br>'+esc(c.paymentDueDate||'—')+'</td><td><span class="pill '+(missing.length?'c-amber':'c-green')+'">'+(missing.length?'ขาด '+missing.length+' ช่อง':'ข้อมูลครบ')+'</span></td><td>'+(can().stock?'<div class="row-actions"><button class="btn-sm ghost" data-act="open-edit" data-id="'+c.id+'">แก้ไข</button><button class="btn-sm soft" data-act="open-promote-floor" data-id="'+c.id+'">นำเข้า Stock</button>'+deleteCarButton(c)+'</div>':'ดูอย่างเดียว')+'</td></tr>';}).join('')+'</tbody></table></div>'+(rows.length?'':'<div class="empty">ยังไม่มีรถใน Floor Plan ที่ตรงกับการค้นหา</div>')+'</div>';
+  return '<div class="page-head"><div><h1 class="page">รถใน Floor Plan</h1><p class="sub">รถที่รอข้อมูลครบก่อนเข้า Stock · '+all.length+' คัน</p></div><div style="flex:1"></div>'+(can().stock?'<button class="btn btn-outline" data-act="open-import-cars">นำเข้า CSV</button><button class="btn btn-primary" data-act="open-add">+ เพิ่มรถใน Floor Plan</button>':'')+'</div><div class="filters">'+searchBox('floor',S.floorQuery,'ค้นหา VIN รุ่น สี หรือสถานที่…','ค้นหารถใน Floor Plan')+'</div><div class="table-wrap"><div class="scroll-x"><table class="data sticky-vehicle-table" style="min-width:1000px"><thead><tr><th>VIN</th><th>รุ่น / รุ่นย่อย</th><th>สี / สถานที่</th><th>วันที่รับ / ครบจ่าย</th><th>ความครบถ้วน</th><th>จัดการ</th></tr></thead><tbody>'+rows.map(function(c){var missing=floorMissing(c);return '<tr data-operation-record="car-'+c.id+'"><td>'+esc(c.vin||'ยังไม่ระบุ VIN')+'</td><td>'+esc(c.model||'—')+'<br>'+esc(c.submodel||'—')+'</td><td>'+esc(c.color||'—')+'<br>'+esc(c.location||'—')+'</td><td>'+esc(c.receiveDate||'—')+'<br>'+esc(c.paymentDueDate||'—')+'</td><td><span class="pill '+(missing.length?'c-amber':'c-green')+'">'+(missing.length?'ขาด '+missing.length+' ช่อง':'ข้อมูลครบ')+'</span></td><td>'+(can().stock?'<div class="row-actions"><button class="btn-sm ghost" data-act="open-edit" data-id="'+c.id+'">แก้ไข</button><button class="btn-sm soft" data-act="open-promote-floor" data-id="'+c.id+'">นำเข้า Stock</button>'+deleteCarButton(c)+'</div>':'ดูอย่างเดียว')+'</td></tr>';}).join('')+'</tbody></table></div>'+(rows.length?'':'<div class="empty">ยังไม่มีรถใน Floor Plan ที่ตรงกับการค้นหา</div>')+'</div>';
 }
 function viewStock(d) {
   var c = can();
   var head = '<div class="page-head"><div><h1 class="page">สต๊อกรถปัจจุบัน</h1>' +
     '<p class="sub">รถที่ยังอยู่ในโชว์รูม ' + d.stockAll.length + ' คัน</p></div><div style="flex:1"></div>' +
     (c.stock
-      ? '<button class="btn btn-outline" data-act="open-import-cars">นำเข้า CSV</button><button class="btn btn-primary" data-act="open-add" style="display:flex;align-items:center;gap:7px"><span style="font-size:18px;line-height:1">+</span> เพิ่มรถใหม่</button>'
+      ? '<button class="btn btn-outline" data-act="open-import-cars">นำเข้า CSV</button><button class="btn btn-outline" data-act="open-deliver-csv">ส่งมอบจาก CSV</button><button class="btn btn-primary" data-act="open-add" style="display:flex;align-items:center;gap:7px"><span style="font-size:18px;line-height:1">+</span> เพิ่มรถใหม่</button>'
       : '<span class="readonly-pill">โหมดดูอย่างเดียว (Read-only)</span>') + '</div>';
 
   function stockFilter(label, control) { return '<label class="stock-filter-field"><span>' + label + '</span>' + control + '</label>'; }
@@ -946,7 +950,7 @@ function viewStock(d) {
         '<button class="btn-sm soft" data-act="open-deliver" data-id="' + car.id + '">ส่งมอบ</button>' +
         '<button class="btn-sm ghost" data-act="open-transfer" data-id="' + car.id + '">ตัดขาย</button>' + deleteCarButton(car) + '</span>'
       : '<span style="color:var(--muted)">—</span>';
-    return '<tr>' +
+    return '<tr data-operation-record="car-' + car.id + '">' +
       '<td class="mono" style="font-weight:500;color:var(--text-2)">' + esc(car.vin) + '</td>' +
       '<td><div style="font-weight:600">' + esc(car.model) + '</div><div style="color:var(--faint)">' + esc(car.submodel) + '</div></td>' +
       '<td><span style="display:inline-flex;align-items:center;gap:7px"><span class="dot" style="background:' + esc(colorHex(car.color)) + '"></span>' + esc(car.color) + '</span></td>' +
@@ -1070,7 +1074,7 @@ function claimCard(car, mode) {
             '<div class="val"><span style="color:var(--green)">' + fmt(t.recv) + '</span> / ' + fmt(t.total) + ' ฿</div></div>';
   }
 
-  return '<div class="card card-pad"><div class="claim-card-head">' +
+  return '<div class="card card-pad" data-operation-record="car-' + car.id + '"><div class="claim-card-head">' +
     '<span class="dot-lg" style="background:' + esc(colorHex(car.color)) + '"></span>' +
     '<div><div class="claim-title">' + esc(car.model) + ' <span>· ' + esc(car.submodel) + '</span></div>' +
       '<div class="claim-meta">VIN ' + esc(car.vin) + (car.releaseDate ? ' · ส่งมอบ ' + esc(car.releaseDate) : ' · ' + esc(statusLabel(car.status)) + ' · ' + esc(car.location || '—')) + '</div>' +
@@ -1099,7 +1103,7 @@ function otherClaimCard(ci, mode) {
     actions = '<button class="btn-md ' + (mode === 'inspect' ? 'ghost' : 'primary') + '" data-act="open-other" data-id="' + ci.id + '">' + (mode === 'inspect' ? 'แก้ไข' : 'อัปเดตเงินเคลม') + '</button>';
     if (mode === 'inspect') actions += '<button class="btn-md primary" data-act="inspect-other" data-id="' + ci.id + '">ตรวจแล้ว</button>';
   }
-  return '<div class="card card-pad"><div class="claim-card-head">' +
+  return '<div class="card card-pad" data-operation-record="claim-' + ci.id + '"><div class="claim-card-head">' +
     '<div><div class="claim-title">' + esc(ci.detail) + '</div><div class="claim-meta2">ไม่เกี่ยวกับรถยนต์' +
       (received ? ' · รับเงิน ' + esc(ci.dateReceived) + ' · ' + esc(ci.bank || '—') : '') + '</div></div>' +
     '<div style="flex:1"></div><div class="claim-money"><div class="lbl">เงินเข้าแล้ว / ยอดเคลม</div>' +
@@ -1119,7 +1123,7 @@ function claimModelOptions(cars) {
 function viewDeliveredOutsideClaims(cars, open) {
   if (!cars.length) return '';
   var rows = cars.map(function (car) {
-    return '<tr><td class="mono">' + esc(car.vin) + '</td><td>' + esc(car.model) + ' · ' + esc(car.submodel) + '</td>' +
+    return '<tr data-operation-record="car-' + car.id + '"><td class="mono">' + esc(car.vin) + '</td><td>' + esc(car.model) + ' · ' + esc(car.submodel) + '</td>' +
       '<td>' + esc(car.releaseDate || '—') + '</td><td>' + restoreDeliveryButton(car) + '</td></tr>';
   }).join('');
   return '<details class="stock-reports"' + (open ? ' open' : '') + '><summary>รถส่งมอบที่ไม่มีรายการรอรับเงินเคลม (' + cars.length + ' คัน)</summary>' +
@@ -1173,7 +1177,7 @@ function viewTransfers(d) {
     clearBtn('clear-transfer', d.transferFiltered) + '</div>';
   var rows = d.transferCars.map(function (car) {
     var restoreButton = permissions.restoreCars ? '<button class="btn-sm soft" data-act="open-restore-transfer" data-id="' + car.id + '">ย้อนการตัดขาย</button>' : '';
-    return '<tr><td class="mono" style="font-weight:500;color:var(--text-2)">' + esc(car.vin) + '</td>' +
+    return '<tr data-operation-record="car-' + car.id + '"><td class="mono" style="font-weight:500;color:var(--text-2)">' + esc(car.vin) + '</td>' +
       '<td><div style="font-weight:600">' + esc(car.model) + '</div><div class="report-submodel">' + esc(car.submodel) + '</div></td>' +
       '<td><span style="display:inline-flex;align-items:center;gap:7px"><span class="dot" style="background:' + esc(colorHex(car.color)) + '"></span>' + esc(car.color) + '</span></td>' +
       '<td style="color:var(--muted)">' + esc(car.receiveDate) + '</td>' +
@@ -1225,6 +1229,22 @@ function reservationRemarkField(form) {
   return form.status === 'Reserved' ? fld('หมายเหตุการจอง',
     '<textarea data-k="form-reservationRemark" data-in="form-reservationRemark" rows="2" maxlength="240" placeholder="ชื่อผู้จอง หรือรายละเอียดการจอง">' + esc(form.reservationRemark || '') + '</textarea>') : '';
 }
+function csvFileTools(form, template) {
+  return '<div class="csv-import-tools"><a class="btn btn-outline" href="' + template + '" download>ดาวน์โหลดแบบฟอร์ม CSV</a>' +
+    '<label class="fld">เลือกไฟล์ CSV<input type="file" accept=".csv,text/csv" data-in="import-cars-file" aria-label="เลือกไฟล์ CSV"' +
+    (form.loading ? ' disabled' : '') + '></label></div>';
+}
+function csvFileStatus(form) {
+  return (form.fileName ? '<p class="sub">ไฟล์ ' + esc(form.fileName) + '</p>' : '') +
+    (form.loading ? '<p role="status">กำลังตรวจข้อมูล…</p>' : '') +
+    (form.error ? '<p class="csv-import-error" role="alert">' + esc(form.error) + '</p>' : '');
+}
+function csvPreviewSummary(preview) {
+  var total = preview.vehicleCount === undefined ? '<strong>' + preview.total + '</strong> คัน' :
+    '<strong>' + preview.vehicleCount + '</strong> คัน / <strong>' + preview.claimCount + '</strong> เคลม / <strong>' + preview.total + '</strong> แถว';
+  return '<div class="csv-import-summary" role="status">ทั้งหมด ' + total + ' · ผ่าน <strong>' +
+    preview.valid + '</strong> · ต้องแก้ไข <strong>' + preview.invalid + '</strong></div>';
+}
 
 function matchingClaimCars() {
   var query = String(S.form.appliedCarSearch || '').trim().toLowerCase();
@@ -1268,15 +1288,28 @@ function viewModal() {
     body='<div class="car-line">'+esc(carLine)+'</div><p class="sub">'+(missing.length?'ยังไม่สามารถนำเข้า Stock ได้ กรุณาแก้ไขข้อมูลให้ครบ':'ข้อมูลครบแล้ว พร้อมย้ายเข้า Stock โดยใช้รถคันเดิม ไม่สร้างข้อมูลซ้ำ')+'</p><div class="floor-checklist">'+Object.keys(FLOOR_REQUIRED).map(function(key){return '<div class="'+(missing.indexOf(key)>=0?'csv-import-error':'')+'">'+(missing.indexOf(key)>=0?'○ ':'✓ ')+esc(FLOOR_REQUIRED[key])+': '+esc(car && car[key]!=null && car[key]!==''?car[key]:'ยังไม่ระบุ')+'</div>';}).join('')+'</div>'+(can().stock?'<button class="btn btn-outline" data-act="open-edit" data-id="'+m.carId+'">แก้ไขข้อมูลรถ</button>':'');
   } else if (m.type === 'import-cars') {
     var preview=f.preview;
-    body='<div class="csv-import-tools"><a class="btn btn-outline" href="/stock-import-template.csv" download>ดาวน์โหลดแบบฟอร์ม CSV</a><label class="fld">เลือกไฟล์ CSV<input type="file" accept=".csv,text/csv" data-in="import-cars-file" aria-label="เลือกไฟล์ CSV"' + (f.loading ? ' disabled' : '') + '></label></div>' +
+    body=csvFileTools(f,'/stock-import-template.csv') +
       '<p class="sub">สูงสุด 500 คัน / 200 KB · บันทึกเป็น CSV UTF-8 · วันที่ใช้ DD/MM/YYYY (ค.ศ.) เช่น 12/11/2026</p>' +
       '<p class="sub">'+(f.target==='floor'?'นำเข้า Floor Plan: เว้นข้อมูลที่ยังไม่มีได้ทุกช่อง ใช้หัวคอลัมน์ตามแบบฟอร์ม':'ช่องบังคับ: vin, model, submodel, color, location, receiveDate')+' · รุ่น สี และสถานที่ที่กรอกต้องตรงกับหน้าตั้งค่า · status ใช้ตัวเลือกใน Setting (ว่าง = พร้อมขาย)</p>' +
       '<p class="sub">buyPrice = ราคาซื้อ (เว้นว่างได้), paymentDueDate = วันครบจ่าย, batteryNumber = รหัสแบตเตอรี่, frontMotorNumber = เลขมอเตอร์/เลขเครื่อง, manufactureYear = ปีผลิต · ตั้งคอลัมน์รหัสเป็นข้อความใน Excel เพื่อเก็บเลข 0 ด้านหน้า</p>' +
       '<div class="note">เพิ่มเฉพาะรถใหม่ ไม่เขียนทับ VIN เดิม หากมีข้อผิดพลาดจะยังไม่นำเข้าทั้งไฟล์</div>' +
-      (f.fileName ? '<p class="sub">ไฟล์: '+esc(f.fileName)+'</p>' : '') +
-      (f.loading ? '<p role="status">กำลังตรวจข้อมูล…</p>' : '') +
-      (f.error ? '<p class="csv-import-error" role="alert">'+esc(f.error)+'</p>' : '');
-    if(preview)body+='<div class="csv-import-summary" role="status">ทั้งหมด <strong>'+preview.total+'</strong> คัน · ผ่าน <strong>'+preview.valid+'</strong> · ต้องแก้ไข <strong>'+preview.invalid+'</strong></div><div class="scroll-x csv-import-preview"><table class="data"><thead><tr><th>แถว</th><th>VIN</th><th>รุ่น / รุ่นย่อย</th><th>สี / สถานที่</th><th>ราคาซื้อ</th><th>วันที่รับ / ครบจ่าย</th><th>ผลตรวจ</th></tr></thead><tbody>'+preview.rows.map(function(row){var p=row.payload;return '<tr><td>'+row.line+'</td><td class="mono">'+esc(p.vin)+'</td><td>'+esc(p.model)+'<br>'+esc(p.submodel)+'</td><td>'+esc(p.color)+'<br>'+esc(p.location)+'</td><td>'+(p.buyPrice==null||p.buyPrice===''?'ไม่ระบุ':esc(fmt(p.buyPrice)))+'</td><td>'+esc(p.receiveDate)+'<br>'+esc(p.paymentDueDate||'—')+'</td><td class="'+(row.errors.length?'csv-import-error':'')+'">'+(row.errors.length?row.errors.map(esc).join('<br>'):'พร้อมนำเข้า')+'</td></tr>';}).join('')+'</tbody></table></div>';
+      csvFileStatus(f);
+    if(preview)body+=csvPreviewSummary(preview)+'<div class="scroll-x csv-import-preview"><table class="data"><thead><tr><th>แถว</th><th>VIN</th><th>รุ่น / รุ่นย่อย</th><th>สี / สถานที่</th><th>ราคาซื้อ</th><th>วันที่รับ / ครบจ่าย</th><th>ผลตรวจ</th></tr></thead><tbody>'+preview.rows.map(function(row){var p=row.payload;return '<tr><td>'+row.line+'</td><td class="mono">'+esc(p.vin)+'</td><td>'+esc(p.model)+'<br>'+esc(p.submodel)+'</td><td>'+esc(p.color)+'<br>'+esc(p.location)+'</td><td>'+(p.buyPrice==null||p.buyPrice===''?'ไม่ระบุ':esc(fmt(p.buyPrice)))+'</td><td>'+esc(p.receiveDate)+'<br>'+esc(p.paymentDueDate||'—')+'</td><td class="'+(row.errors.length?'csv-import-error':'')+'">'+(row.errors.length?row.errors.map(esc).join('<br>'):'พร้อมนำเข้า')+'</td></tr>';}).join('')+'</tbody></table></div>';
+  } else if (m.type === 'deliver-csv') {
+    body = csvFileTools(f,'/stock-delivery-template.csv') +
+      '<p class="sub">CSV UTF-8 สูงสุด 500 รายการเคลม / 200 KB · ใช้ VIN ละหนึ่งแถวและกรอกเคลมอย่างน้อยหนึ่งคู่</p>' +
+      '<p class="sub">เพิ่มเคลมด้วยคู่คอลัมน์ claimDetail และ claimAmount ทางขวา กรอกชื่อและยอดมากกว่า 0 บาท หรือเว้นว่างทั้งคู่</p>' +
+      '<p class="sub">วันที่ใช้ DD/MM/YYYY หรือ YYYY-MM-DD (ค.ศ.) · ตั้งคอลัมน์ VIN และรหัสขายเป็นข้อความใน Excel เพื่อเก็บเลข 0 ด้านหน้า</p>' +
+      '<p class="note">รถต้องอยู่ในสต๊อก หากมีแถวที่ต้องแก้ไข ระบบจะยังไม่ส่งมอบทั้งไฟล์</p>' + csvFileStatus(f);
+    if (f.preview) body += csvPreviewSummary(f.preview) + '<div class="scroll-x csv-import-preview"><table class="data"><thead><tr>' +
+      '<th>แถว</th><th>VIN / รุ่น</th><th>รหัสขาย</th><th>ลูกค้า</th><th>วันที่ส่งมอบ</th><th>ราคาขาย (บาท)</th><th>รายการเคลม (บาท)</th><th>ผลตรวจ</th>' +
+      '</tr></thead><tbody>' + f.preview.rows.map(function (row) {
+        var fields = row.fields;
+        return '<tr><td>' + row.line + '</td><td class="mono">' + esc(row.vin) + '<br>' + esc(row.model || '') + '</td><td>' + esc(fields.salesCode) + '</td>' +
+          '<td>' + esc(fields.customerName) + '</td><td>' + esc(fields.releaseDate) + '</td><td>' + esc(fields.sellPrice) + '</td>' +
+          '<td>' + (row.claims || []).map(function (claim) { return '<div>' + esc(claim.detail) + ' · ' + esc(claim.amount) + '</div>'; }).join('') + '</td>' +
+          '<td class="' + (row.errors.length ? 'csv-import-error' : '') + '">' + (row.errors.length ? row.errors.map(esc).join('<br>') : 'พร้อมส่งมอบ') + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
   } else if (m.type === 'dashboard-group') {
     var group = S.dashboardDrill, grouped = dashboardDrillCars();
     var groupAge = group && group.age ? AGE_BUCKETS.find(function (b) { return b.key === group.age; }) : null;
@@ -1413,7 +1446,7 @@ function viewModal() {
       '<button class="modal-x" data-act="close-modal">✕</button></div>' +
       '<div class="modal-body">' + body + '<div id="modal-feedback" class="modal-feedback" role="alert"></div></div>' +
       '<div class="modal-foot">' + (m.type === 'dashboard-car' && m.fromGroup ? '<button class="btn btn-outline" data-act="back-dashboard-group">กลับไปรายชื่อรถ</button>' : '') + (m.returnTo ? '<button class="btn btn-outline" data-act="close-modal">กลับรายละเอียดรถ</button>' : '') + (m.type === 'add-vehicle-claim' ? '<button class="btn btn-outline" data-act="back-claim-car">ย้อนกลับ</button>' : '') + '<button class="btn btn-outline" data-act="close-modal">' + (m.type.indexOf('dashboard-') === 0 ? 'ปิด' : 'ยกเลิก') + '</button>' +
-      (meta[2] ? '<button class="btn '+(m.type==='delete-car'?'btn-danger':'btn-primary')+'" data-act="confirm"' + ((m.type === 'import-cars' && (f.loading || !f.preview || f.preview.invalid || !f.preview.total)) || (m.type==='promote-floor' && missing.length) ? ' disabled' : '') + '>' + esc(meta[2]) + '</button>' : '') + '</div>' +
+      (meta[2] ? '<button class="btn '+(m.type==='delete-car'?'btn-danger':'btn-primary')+'" data-act="confirm"' + ((['import-cars','deliver-csv'].includes(m.type) && (f.loading || !f.preview || f.preview.invalid || !f.preview.total)) || (m.type==='promote-floor' && missing.length) ? ' disabled' : '') + '>' + esc(meta[2]) + '</button>' : '') + '</div>' +
     '</div></div>';
 }
 
@@ -1455,7 +1488,7 @@ function updateClaimFeedback(idx) {
 }
 
 function onInputEvent(e) {
-  if (_rendering) return;
+  if (_rendering || S.busy) return;
   var el = e.target;
   var k = el && el.getAttribute && el.getAttribute('data-in');
   if (!k) return;
@@ -1569,6 +1602,7 @@ function removeDraftClaim(index) {
 }
 
 function onClick(e) {
+  if (S.busy) return;
   var t = e.target;
   if (!t || !t.closest) return;
   var el = t.closest('[data-act]');
@@ -1583,6 +1617,23 @@ function onClick(e) {
   var dashboardBack = S.modal && S.modal.type === 'dashboard-car' ? Object.assign({},S.modal) : null;
 
   switch (act) {
+    case 'toast-destination': {
+      var destination = S.toast && S.toast.destination;
+      if (!destination || !allowedTabs(S.role).includes(destination.tab)) break;
+      clearTimeout(_toastTimer); S.toast = null; renderToast();
+      S.tab = destination.tab; S.sidebarOpen = false;
+      if (destination.scope) S.claimScopes[S.tab] = destination.scope;
+      if (S.tab === 'stock') Object.assign(S,{stockQuery:'',stockStatusFilter:'',stockLocationFilter:'',stockModelFilter:'',stockSubmodelFilter:'',stockColorFilter:'',stockYearFilter:''});
+      if (S.tab === 'transfers') Object.assign(S,{transferQuery:'',transferModelFilter:''});
+      if (S.tab === 'claims') Object.assign(S,{claimQuery:'',claimModelFilter:'',claimPayFilter:'',claimMonthFilter:'',claimYearFilter:''});
+      if (S.tab === 'inspect') Object.assign(S,{inspectQuery:'',inspectModelFilter:''});
+      if (S.tab === 'claimsdone') Object.assign(S,{claimsDoneQuery:'',claimsDoneModelFilter:'',claimsDoneMonthFilter:'',claimsDoneYearFilter:''});
+      render();
+      highlightOperationRecords(destination.keys);
+      var heading = document.querySelector('main.content h1');
+      if (heading) { heading.tabIndex = -1; heading.focus({preventScroll:true}); }
+      break;
+    }
     case 'show-role-password': {
       if(S.sessionRole!=='admin' || S.role!=='admin')break;
       var currentForm={targetRole:el.getAttribute('data-v'),loading:true,currentPassword:null,visible:true,reason:''};
@@ -1595,8 +1646,10 @@ function onClick(e) {
     case 'toggle-current-password':
       if(S.modal && S.modal.type==='current-password'){S.form.visible=!S.form.visible;render();}break;
     case 'open-import-cars':
+    case 'open-deliver-csv':
       if (!can().stock) break;
-      S.modal={type:'import-cars'};S.form={target:S.tab==='floor'?'floor':'stock',csvText:'',fileName:'',preview:null,loading:false,error:''};render();break;
+      S.modal={type:act==='open-deliver-csv'?'deliver-csv':'import-cars'};
+      S.form={target:S.tab==='floor'?'floor':'stock',csvText:'',fileName:'',preview:null,loading:false,error:''};render();break;
     case 'open-role-password':
       if(S.sessionRole!=='admin' || S.role!=='admin')break;
       S.modal={type:'role-password'};S.form={targetRole:el.getAttribute('data-v'),password:'',passwordConfirm:''};render();break;
@@ -1830,11 +1883,78 @@ function api(action, extra) {
   });
 }
 
-function call(action, extra, onOk) {
+var OPERATION_TABS = {stock:'สต๊อกรถ',transfers:'รถตัดขายให้ที่อื่น',claims:'เคลมเงิน',inspect:'ตรวจงาน',claimsdone:'เคลมเงินแล้ว'};
+var MOVE_TABS = {promoteFloorCar:'stock',restoreTransferredCar:'stock',restoreDeliveredCar:'stock',transferCar:'transfers',deliverCarsCsv:'claims'};
+
+function operationFeedback(action, extra, res) {
+  var claimAction = action === 'saveClaims' || action === 'markInspected';
+  var other = claimAction && extra.carId === 0;
+  var previous = other ? S.otherClaims : S.cars;
+  var records = (other ? res.otherClaims : res.cars) || previous;
+  var ids = extra.carIds || extra.payload?.expectedCarIds || (extra.carId ? [extra.carId] : []);
+  if (other) ids = extra.claimId ? [extra.claimId] : (extra.claims || []).map(function (claim) { return claim.id; }).filter(Boolean);
+  if (other || ['addCar','addFloorCar','importCars'].includes(action)) {
+    var previousIds = new Set(previous.map(function (record) { return record.id; }));
+    ids = ids.concat(records.filter(function (record) { return !previousIds.has(record.id); }).map(function (record) { return record.id; }));
+  }
+  var byId = new Map(records.map(function (record) { return [record.id,record]; }));
+  var leaving = [], staying = [], destinations = new Set();
+  new Set(ids).forEach(function (id) {
+    var key = (other ? 'claim-' : 'car-') + id;
+    var tab = MOVE_TABS[action];
+    var record = byId.get(id);
+    if (record && (claimAction || action === 'deliverCar')) {
+      tab = (other ? isRecv(record) : isFull(record)) ? (record.inspected ? 'claimsdone' : 'inspect') : 'claims';
+    }
+    if (tab && tab !== S.tab) { destinations.add(tab); leaving.push(key); }
+    else if (action === 'deleteCar') leaving.push(key);
+    else staying.push(key);
+  });
+  if (action === 'saveConfig') staying.push('settings');
+
+  var target = destinations.size === 1 ? destinations.values().next().value : '';
+  var destination = target && allowedTabs(S.role).includes(target) ? {
+    tab:target,scope:Object.hasOwn(S.claimScopes,target) ? (other ? 'other' : 'vehicle') : '',keys:leaving
+  } : null;
+  return {leaving:leaving,staying:staying,destination:destination};
+}
+
+function operationRecords(keys) {
+  if (!keys.length) return [];
+  var selected = new Set(keys);
+  return Array.from(document.querySelectorAll('main.content [data-operation-record]')).filter(function (node) {
+    return selected.has(node.getAttribute('data-operation-record')) && node.getClientRects().length;
+  });
+}
+
+function highlightOperationRecords(keys) {
+  var rows = operationRecords(keys);
+  if (!rows.length) return;
+  rows.forEach(function (row) { row.classList.add('operation-highlight'); });
+  setTimeout(function () { rows.forEach(function (row) { row.classList.remove('operation-highlight'); }); }, 1500);
+}
+
+async function call(action, extra, onOk) {
   if (S.busy) return;
+  var active = document.activeElement;
+  _savingButton = action !== 'refresh' && (S.modal ? document.querySelector('#overlay-root [data-act="confirm"]') : active?.closest('button[data-act]'));
+  if (_savingButton) {
+    _savingButton.textContent = 'กำลังบันทึก…';
+    _savingButton.disabled = true;
+    _savingButton.setAttribute('aria-busy','true');
+  }
   S.busy = true; renderBusy();
-  api(action, extra).then(function (res) {
+  try {
+    var res = await api(action, extra);
+    var feedback = operationFeedback(action,extra || {},res);
+    var departing = operationRecords(feedback.leaving);
+    if (departing.length && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.getElementById('overlay-root').innerHTML = '';
+      departing.forEach(function (row) { row.classList.add('operation-leave'); });
+      await new Promise(function (resolve) { setTimeout(resolve,190); });
+    }
     S.busy = false;
+    _savingButton = null;
     S.updatedAt = Date.now();
     if (res.cars) S.cars = res.cars;
     if(res.rolePasswordStatus)S.rolePasswordStatus=res.rolePasswordStatus;
@@ -1845,13 +1965,15 @@ function call(action, extra, onOk) {
     }
     if (onOk) onOk(res);
     render();
-    if (res.message) toast(res.message);
-  }).catch(function (err) {
+    highlightOperationRecords(feedback.staying);
+    if (res.message) toast(res.message,false,feedback.destination);
+  } catch (err) {
     S.busy = false;
+    _savingButton = null;
     if (err && err.code === 'NEED_CODE') { lockOut(err.message); return; }
     render();
     toast(err && err.message ? err.message : 'เกิดข้อผิดพลาดในการบันทึกข้อมูล', true);
-  });
+  }
 }
 
 function doRefresh() { call('refresh', {}); }
@@ -1874,9 +1996,12 @@ function doConfirm() {
     if(!can().stock || !carById(m.carId) || floorMissing(carById(m.carId)).length)return;
     call('promoteFloorCar',{carId:m.carId,role:S.role},closeModal);return;
   }
-  if(m.type === 'import-cars') {
+  if(m.type === 'import-cars' || m.type === 'deliver-csv') {
     if(!can().stock || f.loading || !f.preview || f.preview.invalid || !f.preview.total)return;
-    call('importCars',{payload:{csv:f.csvText,target:f.target},role:S.role},closeModal);return;
+    var csvPayload = {csv:f.csvText};
+    if (m.type === 'deliver-csv') csvPayload.expectedCarIds = f.preview.rows.map(function (row) { return row.carId; });
+    else csvPayload.target = f.target;
+    call(m.type === 'deliver-csv' ? 'deliverCarsCsv' : 'importCars',{payload:csvPayload,role:S.role},closeModal);return;
   }
   if (m.type === 'select-claim-car') {
     var chosen = selectedClaimCars();
@@ -1958,7 +2083,8 @@ function closeModal() {
 }
 
 async function loadCarCSV(file) {
-  if(!file || !S.modal || S.modal.type !== 'import-cars')return;
+  if(!file || !S.modal || !['import-cars','deliver-csv'].includes(S.modal.type))return;
+  var delivery = S.modal.type === 'deliver-csv';
   var form=S.form;
   form.csvText='';form.preview=null;form.error='';form.fileName=file.name;form.loading=true;render();
   try {
@@ -1966,7 +2092,8 @@ async function loadCarCSV(file) {
     var text;
     try {text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());}
     catch(error){throw new Error('อ่านภาษาในไฟล์ไม่ได้ กรุณาบันทึกเป็น CSV UTF-8');}
-    var result=await api('previewImportCars',{payload:{csv:text,target:form.target},role:S.role});
+    if(S.form!==form)return;
+    var result=await api(delivery ? 'previewDeliveryCsv' : 'previewImportCars',{payload:delivery ? {csv:text} : {csv:text,target:form.target},role:S.role});
     if(S.form!==form)return;
     form.csvText=text;form.preview=result;
   } catch(error) {if(S.form===form)form.error=error.message || 'อ่านไฟล์ CSV ไม่สำเร็จ';}
@@ -2072,6 +2199,7 @@ function boot() {
   document.addEventListener('change', onInputEvent);
   document.addEventListener('click', onClick);
   document.addEventListener('keydown', function (e) {
+    if (S.busy) return;
     if (e.key === 'Escape') {
       if (S.modal) { closeModal(); render(); e.preventDefault(); return; }
       if (S.sidebarOpen) { S.sidebarOpen=false; render(); document.querySelector('[data-act="toggle-sidebar"]').focus(); e.preventDefault(); return; }
